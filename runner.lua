@@ -29,8 +29,9 @@ end
 ---@param claude_path string absolute path to the claude executable
 ---@param on_event fun(ev: table) receives stream.parse results (never "ignore")
 ---@param on_exit fun(code: integer, stopped: boolean)
+---@param on_raw fun(line: string)? receives every complete output line, for the log
 ---@return {stop: fun()}
-function M.start(task, claude_path, on_event, on_exit)
+function M.start(task, claude_path, on_event, on_exit, on_raw)
   local stopped, buffer = false, ""
 
   local function feed(chunk)
@@ -40,6 +41,7 @@ function M.start(task, claude_path, on_event, on_exit)
       if not nl then break end
       local line = buffer:sub(1, nl - 1)
       buffer = buffer:sub(nl + 1)
+      if on_raw and line ~= "" then on_raw(line) end
       local ev = stream.parse(line)
       if ev.kind ~= "ignore" then on_event(ev) end
     end

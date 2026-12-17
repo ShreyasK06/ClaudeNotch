@@ -7,7 +7,8 @@ local LINE_H, PAD = 22, 14
 local AUTO_HIDE_SECS = 10
 
 ---@param on_stop fun()
-function M.new(on_stop)
+---@param on_details fun()? opens the big log window
+function M.new(on_stop, on_details)
   local model = hudmodel.new()
   local self = {}
   local canvas, escape_key, timer
@@ -57,6 +58,8 @@ function M.new(on_stop)
         elseif msg == "mouseExit" then
           hovering = false
           if model:view().status == "done" then arm_auto_hide() end
+        elseif msg == "mouseUp" and id == "details" then
+          if on_details then on_details() end
         elseif msg == "mouseUp" and id == "button" then
           if model:view().status == "running" then on_stop() else model:stop(); hide() end
         end
@@ -73,6 +76,12 @@ function M.new(on_stop)
         textSize = 13, textAlignment = "right", textFont = ".AppleSystemUIFont",
         textColor = v.status == "running" and { red = 1, green = 0.45, blue = 0.4, alpha = 1 } or { white = 1, alpha = 0.7 } },
     }
+    if on_details then
+      els[#els + 1] = { type = "text", id = "details", text = "Details", trackMouseUp = true,
+        frame = { x = WIDTH - PAD - 64 - 70, y = PAD, w = 64, h = LINE_H },
+        textSize = 13, textAlignment = "right", textFont = ".AppleSystemUIFont",
+        textColor = { red = 0.5, green = 0.7, blue = 1, alpha = 1 } }
+    end
     local y = PAD + 28
     for _, line in ipairs(v.lines) do els[#els + 1] = text_el("• " .. line, y); y = y + LINE_H end
     if v.result then

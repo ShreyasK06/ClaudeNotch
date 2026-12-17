@@ -71,3 +71,21 @@ test("html shows steps in the main list and raw events under details", function(
   assert(html:find("Opening Chrome", 1, true) and html:find("RAWJSON", 1, true))
   assert(html:find("<details", 1, true))
 end)
+
+test("raw events are capped so screenshots never fill the log", function()
+  local s = new_store()
+  local run = s:begin("x")
+  run:event("raw", string.rep("A", 100000))
+  run:finish("done", "")
+  local text = s:read(run.id).entries[1].text
+  assert(#text < 5000, "raw text must be capped, got " .. #text)
+  assert(text:find("truncated", 1, true), "must say it was truncated")
+end)
+
+test("step text is not capped", function()
+  local s = new_store()
+  local run = s:begin("x")
+  run:event("step", string.rep("B", 6000))
+  run:finish("done", "")
+  assert(#s:read(run.id).entries[1].text == 6000)
+end)

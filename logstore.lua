@@ -6,6 +6,8 @@ local UNESC = { n = "\n", t = "\t", r = "\r", ["\\"] = "\\" }
 local function esc(s) return (tostring(s or ""):gsub("[\\\n\t\r]", ESC)) end
 local function unesc(s) return (s:gsub("\\(.)", function(c) return UNESC[c] or c end)) end
 
+local RAW_CAP = 4000 -- raw events can embed screenshots; keep only the start
+
 local function shell_quote(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
 
 ---@param dir string  folder for log files (created if missing)
@@ -24,6 +26,9 @@ function M.new(dir, now_fn)
     f:write("T\t", esc(task), "\t", tostring(started), "\n"); f:flush()
     local run = { id = id }
     function run:event(kind, text)
+      if kind == "raw" and #text > RAW_CAP then
+        text = text:sub(1, RAW_CAP) .. string.format(" …[truncated %d chars]", #text - RAW_CAP)
+      end
       f:write("E\t", tostring(now_fn()), "\t", kind, "\t", esc(text), "\n"); f:flush()
     end
     function run:finish(status, result)
