@@ -18,4 +18,4 @@ Claude is given only `mcp__deskdive__*` tools (no shell, no file edits). DeskDiv
 
 ## Verified (2026-12-17)
 Stop mid-run kills the process; reloading Hammerspoon mid-run leaves no `claude` process; blank input starts nothing; live DeskDive steps show in the menu.
-Not yet verified: a task that actually drives the screen (needs Screen Recording for Hammerspoon), Fn+S.
+Fn+S was skipped on purpose: fn is Wispr Flow's dictation key. Not yet verified: a task that actually drives the screen (needs Screen Recording for Hammerspoon).
