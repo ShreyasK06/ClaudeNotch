@@ -53,3 +53,6 @@ end)
 hs.shutdownCallback = function() if current then current.stop() end end
 
 hs.alert.show("Claude Hotkey loaded")
+
+-- Exposed so `hs -c` can drive and inspect it during verification.
+ClaudeHotkey = { run = run, bar = bar, current = function() return current end }

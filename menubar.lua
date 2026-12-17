@@ -40,6 +40,7 @@ function M.new(on_stop)
   end
   function self.set_result(text) state.result = text end
   function self.is_running() return state.running end
+  function self.snapshot() return { running = state.running, steps = state.steps, result = state.result } end
   function self.popup() item:popupMenu(hs.mouse.absolutePosition()) end
 
   render()
