@@ -16,9 +16,12 @@ Claude is given only `mcp__deskdive__*` tools (no shell, no file edits). DeskDiv
 ## Tests
 `lua tests/stream_test.lua && lua tests/runner_test.lua && lua tests/hudmodel_test.lua` (needs `brew install lua`).
 
+## Logs
+Every run is saved to `~/.claude-hotkey/logs/` (last 20 kept; stored only on your Mac, never in this repo). Click **Details** on the panel or press **Ctrl+Option+L** to open a large window with the run's steps, answer and technical details; it follows a running task live and lets you pick past runs. Raw events are capped at 4000 characters each so screenshots never fill the logs.
+
 ## Verified (2026-12-17)
 Stop mid-run kills the process; reloading Hammerspoon mid-run leaves no `claude` process; blank input starts nothing; live steps show in the panel; Esc and auto-hide close it; a second run is not closed by the first run's timer.
 Fn+S was skipped on purpose: fn is Wispr Flow's dictation key. Not yet verified: a task that actually drives the screen (needs Screen Recording for Hammerspoon).
 
-## Note
-The small "Ready/Stopped" pill at the top-center is DeskDive's own HUD, not this app's. DeskDive only offers `--hud-top-offset` and `--hud-scale` for it in MCP mode.
+## DeskDive's own pill
+The small "Ready/Stopped" pill at the top-center is DeskDive's own HUD, not this app's. It can be hidden by adding `--headless` to DeskDive's MCP entry (`deskdive mcp --headless`), or moved/resized with `--hud-top-offset` and `--hud-scale`. DeskDive is a command-line tool, not an app; its settings are those arguments, a `--config` TOML file and API keys in `~/.config/deskdive/env`.
