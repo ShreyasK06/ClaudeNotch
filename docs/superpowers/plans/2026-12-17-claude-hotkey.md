@@ -8,7 +8,7 @@
 
 **Tech Stack:** Hammerspoon, Lua 5.4 (brew `lua`, tests only), Claude Code CLI (`claude -p --output-format stream-json`), DeskDive MCP.
 
-**Spec:** `/Users/shreyaskakkar/claude-hotkey/DESIGN.md`
+**Spec:** `DESIGN.md`
 
 ## Global Constraints
 
