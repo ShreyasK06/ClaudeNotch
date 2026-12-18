@@ -1,0 +1,121 @@
+import Foundation
+
+/// How a run ended. Anything but `.done` needs the user.
+public enum Outcome: String, Codable, Sendable, Equatable {
+    case done
+    case needsInput = "needs_input"
+    case incomplete
+}
+
+public enum StreamEvent: Equatable, Sendable {
+    case step(String)
+    case result(text: String, outcome: Outcome, sessionID: String?)
+    case error(text: String, sessionID: String?)
+}
+
+public enum StreamParser {
+    /// Splits the leading "STATUS: X" line off the final message.
+    /// A missing or unknown marker is `.incomplete`: never silently "done".
+    public static func splitStatus(_ text: String) -> (Outcome, String) {
+        let t = text.drop(while: { $0.isWhitespace })
+        guard t.uppercased().hasPrefix("STATUS:") else { return (.incomplete, text) }
+        let afterColon = t.dropFirst("STATUS:".count)
+        let lineEnd = afterColon.firstIndex(of: "\n") ?? afterColon.endIndex
+        let firstLine = afterColon[..<lineEnd].trimmingCharacters(in: .whitespaces)
+        let rest = afterColon[lineEnd...]
+        let parts = firstLine.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+        guard let word = parts.first?.uppercased() else { return (.incomplete, text) }
+        let outcome: Outcome
+        switch word {
+        case "DONE": outcome = .done
+        case "NEEDS_INPUT": outcome = .needsInput
+        case "INCOMPLETE": outcome = .incomplete
+        default: return (.incomplete, text)
+        }
+        let sameLine = parts.count > 1 ? String(parts[1]) + "\n" : ""
+        return (outcome, (sameLine + rest).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static let actionWords: [(String, String)] = [
+        ("click", "Clicking"), ("text", "Typing"), ("key", "Pressing keys"), ("scroll", "Scrolling"),
+        ("drag", "Dragging"), ("move", "Moving the mouse"), ("wait", "Waiting"), ("inspect", "Inspecting"),
+    ]
+    private static let intentWords: [String: String] = [
+        "launch_app": "Opening ", "open_url": "Opening ", "focus_window": "Switching to ", "clipboard_paste": "Pasting ",
+    ]
+
+    /// Plain-words description of one tool call, or nil when it is not worth showing.
+    public static func describe(tool name: String, input: [String: Any]?) -> String? {
+        var tool = name
+        if name.hasPrefix("mcp__"),
+           let r = name.range(of: "__", range: name.index(name.startIndex, offsetBy: 5)..<name.endIndex) {
+            tool = String(name[r.upperBound...])
+        }
+        if tool == "desktop_observe" { return "Looking at the screen" }
+        if tool == "session_resume" { return "Resuming DeskDive" }
+        if tool == "desktop_act" {
+            if let update = input?["update"] as? [String: Any],
+               let sa = update["semantic_action"] as? [String: Any],
+               let intent = sa["intent"] as? String, let word = intentWords[intent] {
+                return word + (sa["target"] as? String ?? "")
+            }
+            if let action = input?["action"] as? [String: Any] {
+                for (key, word) in actionWords where action[key] != nil { return word }
+            }
+            return "Working…"
+        }
+        if tool.hasPrefix("desktop_") || tool.hasPrefix("overlay_") { return "Working…" }
+        return nil
+    }
+
+    /// One line of `claude -p --output-format stream-json`. Nil when it is not worth showing.
+    public static func parse(_ line: String) -> StreamEvent? {
+        guard let data = line.data(using: .utf8),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let type = obj["type"] as? String else { return nil }
+        if type == "result" {
+            let text = obj["result"] as? String ?? ""
+            let sid = obj["session_id"] as? String
+            if obj["is_error"] as? Bool == true { return .error(text: text, sessionID: sid) }
+            var (outcome, body) = splitStatus(text)
+            // Out of turns or budget: whatever the text claims, the work is not finished.
+            if let subtype = obj["subtype"] as? String, subtype != "success" { outcome = .incomplete }
+            return .result(text: body, outcome: outcome, sessionID: sid)
+        }
+        if type == "assistant", let msg = obj["message"] as? [String: Any],
+           let content = msg["content"] as? [[String: Any]] {
+            for block in content where block["type"] as? String == "tool_use" {
+                if let name = block["name"] as? String,
+                   let text = describe(tool: name, input: block["input"] as? [String: Any]) {
+                    return .step(text)
+                }
+            }
+        }
+        return nil
+    }
+}
+
+public enum ClaudeCommand {
+    public static let systemPrompt =
+        "You are controlling the user's Mac through DeskDive. "
+        + "If a DeskDive call fails because the session is paused, call session_resume and retry. "
+        + "Keep the final answer short. "
+        + "Your final message MUST begin with exactly one status line, then the answer. "
+        + "'STATUS: DONE' only if you verified the task is fully complete on screen. "
+        + "'STATUS: NEEDS_INPUT' if you need a decision, login, permission or any answer from the user: "
+        + "ask the specific question right after the line, and never guess past a blocker. "
+        + "If your message asks the user anything or waits on them, it is NEEDS_INPUT, never DONE. "
+        + "'STATUS: INCOMPLETE' if you could not finish for any other reason: say what is done, what is not, and why."
+
+    /// Arguments after the claude executable. Only DeskDive tools are allowed (no shell, no file edits).
+    public static func arguments(task: String, sessionID: String?) -> [String] {
+        var args = [
+            "-p", "--output-format", "stream-json", "--verbose",
+            "--allowedTools=mcp__deskdive__*",
+            "--append-system-prompt", systemPrompt,
+        ]
+        if let sid = sessionID, !sid.isEmpty { args += ["--resume", sid] }
+        args += ["--", task]
+        return args
+    }
+}

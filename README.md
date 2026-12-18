@@ -1,30 +1,54 @@
-# Claude Hotkey
+# Claude Notch
 
-Press **Ctrl+Option+S**, type or dictate a task (Wispr Flow works), press Run. Headless Claude Code runs it with DeskDive controlling the Mac. A small floating panel (top-right, never steals focus) narrates each step live, e.g. "Opening Google Chrome", with a **Stop** button. When the task finishes it shows the answer with **✕ Close**; **Esc** closes it too, and it hides itself after 10 seconds (it stays open while the mouse is over it). There is no menu-bar icon.
+A Mac app that lives at the top-centre of your screen like a Dynamic Island. Press a hotkey, type or dictate a task, and Claude does it on your Mac through [DeskDive](https://github.com/lymvista/DeskDive). If Claude needs you or can't finish, the island tells you, and you can keep talking to it.
 
-## Setup
-1. `brew install --cask hammerspoon`, open it.
-2. System Settings → Privacy & Security: enable Hammerspoon under **Accessibility** and **Screen & System Audio Recording** (DeskDive runs as a child of Hammerspoon, so it inherits this).
-3. `~/.hammerspoon/init.lua` contains one line: `dofile(os.getenv("HOME") .. "/claude-hotkey/init.lua")`. Reload Hammerspoon.
+It grows out of the notch, shows what Claude is doing, and stays out of the way when it isn't.
 
-## Change the hotkey
-Edit `HOTKEY` at the top of `init.lua`, then reload.
+## Requirements
+- macOS 14 or newer (built for notched MacBooks; works without a notch too)
+- [Claude Code](https://claude.com/claude-code) installed and signed in (`claude` on your PATH, e.g. `/opt/homebrew/bin/claude`)
+- **DeskDive** installed and added to Claude Code as an MCP server named `deskdive`. Claude Notch only allows `mcp__deskdive__*` tools, so without it Claude can't touch your screen.
+- Swift toolchain (Xcode Command Line Tools is enough) to build
+
+## Install
+```sh
+git clone https://github.com/ShreyasK06/ClaudeNotch.git && cd ClaudeNotch
+INSTALL=1 scripts/build-app.sh      # builds and copies to ~/Applications/ClaudeNotch.app
+open ~/Applications/ClaudeNotch.app
+```
+The app is ad-hoc signed. It needs no Accessibility permission for its hotkeys; DeskDive has its own permission needs (Accessibility, Screen Recording).
+
+## Use
+| | |
+|---|---|
+| **Ctrl+Option+S** | Open the island input (press again to hide) |
+| **Ctrl+Option+C** | Open the chat window |
+| Sparkle icon in the menu bar | Ask, open chat, new conversation, quit |
+
+- **Working:** a faint glowing edge, bouncing dots, the current step and **Stop**. A running task is never hidden.
+- **Needs you / not finished:** the island turns amber, plays a sound, shows Claude's question and a reply box, and stays until you dismiss it.
+- **Done:** green check, then it tucks itself away after 8 seconds.
+- **Chat window:** the whole thread, with markdown, timestamps and a live activity list. Every message continues the same Claude session (`claude --resume`), and the thread is saved in `~/Library/Application Support/ClaudeNotch/` so you can quit and pick up later. **New chat** starts over.
+
+### How it knows a task is really finished
+Claude must end its final message with `STATUS: DONE`, `STATUS: NEEDS_INPUT` or `STATUS: INCOMPLETE`. Only DONE counts as finished. A missing marker, an error, hitting the turn limit, or the process exiting without an answer are all treated as **not finished**, never as done.
+
+### Scripting
+`claudenotch://ask?text=...&continue=1` and `claudenotch://chat`.
 
 ## Safety
-Claude is given only `mcp__deskdive__*` tools (no shell, no file edits). DeskDive's own destructive-action confirmation stays on.
+Claude gets only DeskDive tools: no shell, no file edits. DeskDive keeps its own confirmation for destructive actions; leave that on. The app strips `CLAUDE_CODE_*` variables before starting `claude`, so launching it from inside another Claude Code session doesn't change Claude's behaviour.
 
-## Tests
-`lua tests/stream_test.lua && lua tests/runner_test.lua && lua tests/hudmodel_test.lua` (needs `brew install lua`).
+## Develop
+```sh
+scripts/test.sh                 # swift-testing; works with only the Command Line Tools
+scripts/build-app.sh            # build/ClaudeNotch.app
+.build/debug/ClaudeNotch --snapshot running out.png   # render a state offscreen (input|running|attention|done)
+```
+Layout: `Sources/ClaudeNotchCore` (stream parsing, the `claude` command line, tested), `Sources/ClaudeNotch` (agent, island, chat, hotkeys).
 
-## When Claude needs you (follow-up)
-Claude must start its final message with `STATUS: DONE`, `STATUS: NEEDS_INPUT` or `STATUS: INCOMPLETE`. Only DONE auto-hides. Otherwise the panel turns amber ("needs your input" / "did NOT finish"), stays up until you close it, shows Claude's question, and a sticky notification with a sound fires. Click **Reply** or press **Ctrl+Option+R** to answer; it continues the same Claude session (`claude --resume`). A missing marker, a turn-limit stop, an error, or an exit with no answer all count as not finished, never as done. Ctrl+Option+R still works after you close the panel, until the next run starts.
+## History
+This repo started as `claude-hotkey`, a Hammerspoon script. The native app replaced it. The last Hammerspoon version is tagged [`hammerspoon-final`](../../tree/hammerspoon-final).
 
-## Logs
-Every run is saved to `~/.claude-hotkey/logs/` (last 20 kept; stored only on your Mac, never in this repo). Click **Details** on the panel or press **Ctrl+Option+L** to open a large window with the run's steps, answer and technical details; it follows a running task live and lets you pick past runs. Raw events are capped at 4000 characters each so screenshots never fill the logs.
-
-## Verified (2026-12-17)
-Stop mid-run kills the process; reloading Hammerspoon mid-run leaves no `claude` process; blank input starts nothing; live steps show in the panel; Esc and auto-hide close it; a second run is not closed by the first run's timer.
-Fn+S was skipped on purpose: fn is Wispr Flow's dictation key. Not yet verified: a task that actually drives the screen (needs Screen Recording for Hammerspoon).
-
-## DeskDive's own pill
-The small "Ready/Stopped" pill at the top-center is DeskDive's own HUD, not this app's. It can be hidden by adding `--headless` to DeskDive's MCP entry (`deskdive mcp --headless`), or moved/resized with `--hud-top-offset` and `--hud-scale`. DeskDive is a command-line tool, not an app; its settings are those arguments, a `--config` TOML file and API keys in `~/.config/deskdive/env`.
+## License
+MIT

@@ -1,0 +1,105 @@
+import AppKit
+import SwiftUI
+import ClaudeNotchCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let agent = Agent()
+    lazy var island = IslandController(agent: agent)
+    lazy var chat = ChatWindowController(agent: agent)
+    var statusItem: NSStatusItem?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        island.openChat = { [weak self] in self?.chat.show() }
+        _ = island
+
+        let okS = HotKey.register(keyCode: HotKey.keyS, modifiers: HotKey.controlOption, id: 1) { [weak self] in self?.island.toggleInput() }
+        HotKey.register(keyCode: HotKey.keyC, modifiers: HotKey.controlOption, id: 2) { [weak self] in self?.chat.show() }
+        if !okS { NSLog("ClaudeNotch: Ctrl+Option+S is taken by another app (Hammerspoon?)") }
+
+        setupStatusItem()
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
+                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { agent.terminateForQuit() }
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "Claude")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Ask Claude…  (⌃⌥S)", action: #selector(askAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Open Chat  (⌃⌥C)", action: #selector(chatAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "New Conversation", action: #selector(newAction), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Claude Notch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc private func askAction() { island.toggleInput() }
+    @objc private func chatAction() { chat.show() }
+    @objc private func newAction() { agent.newConversation() }
+
+    /// claudenotch://ask?text=...  and claudenotch://chat
+    @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let s = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
+              let url = URL(string: s) else { return }
+        switch url.host {
+        case "chat": chat.show()
+        case "ask":
+            let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            if let text = q?.first(where: { $0.name == "text" })?.value, !text.isEmpty {
+                agent.send(text, continuing: q?.first(where: { $0.name == "continue" })?.value == "1")
+            } else { island.toggleInput() }
+        default: break
+        }
+    }
+}
+
+// MARK: Snapshot mode: render a state to a PNG without a display (for verification).
+@MainActor
+func snapshot(mode: String, path: String) {
+    _ = NSApplication.shared
+    let agent = Agent(storeURL: nil)
+    let msgs = [ChatMessage(role: .user, text: "Sign me in to my school email"),
+                ChatMessage(role: .assistant, text: "Which Google account should I use: personal or school?", outcome: .needsInput)]
+    let doneMsgs = [ChatMessage(role: .user, text: "Open Chrome"), ChatMessage(role: .assistant, text: "Chrome is open on your main display.", outcome: .done)]
+    let island: IslandMode
+    switch mode {
+    case "input": agent.seedForSnapshot(messages: [], phase: .idle, steps: [], island: .input); island = .input
+    case "running": agent.seedForSnapshot(messages: [msgs[0]], phase: .running, steps: ["Opening Chrome", "Looking at the screen"], island: .running); island = .running
+    case "attention": agent.seedForSnapshot(messages: msgs, phase: .attention(.needsInput), steps: [], island: .attention); island = .attention
+    case "done": agent.seedForSnapshot(messages: doneMsgs, phase: .done, steps: [], island: .done); island = .done
+    case "chat":
+        agent.seedForSnapshot(messages: msgs, phase: .attention(.needsInput), steps: [], island: .hidden)
+        let r = ImageRenderer(content: ChatView(agent: agent).frame(width: 520, height: 680))
+        r.scale = 2
+        if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)) }
+        return
+    default: island = .hidden
+    }
+    let size = IslandMetrics.size(for: island, inset: 32, notchW: 190)
+    let view = ZStack(alignment: .top) {
+        LinearGradient(colors: [Color(red: 0.25, green: 0.3, blue: 0.5), Color(red: 0.5, green: 0.35, blue: 0.55)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        IslandView(agent: agent, actions: IslandActions(), initialShown: island, inset: 32, notchW: 190)
+    }.frame(width: size.width + 80, height: size.height + 50)
+    let r = ImageRenderer(content: view)
+    r.scale = 2
+    if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+       let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)) }
+}
+
+let args = CommandLine.arguments
+if args.count >= 4, args[1] == "--snapshot" {
+    MainActor.assumeIsolated { snapshot(mode: args[2], path: args[3]) }
+} else {
+    MainActor.assumeIsolated {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+}

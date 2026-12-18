@@ -1,0 +1,58 @@
+import Testing
+import Foundation
+@testable import ClaudeNotchCore
+
+private func result(_ text: String, subtype: String = "success", error: Bool = false) -> String {
+    let o: [String: Any] = ["type": "result", "is_error": error, "subtype": subtype, "session_id": "s1", "result": text]
+    return String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)!
+}
+
+@Suite struct CoreTests {
+    @Test func doneIsStripped() {
+        #expect(StreamParser.parse(result("STATUS: DONE\nChrome is open")) == .result(text: "Chrome is open", outcome: .done, sessionID: "s1"))
+    }
+    @Test func needsInput() {
+        #expect(StreamParser.parse(result("STATUS: NEEDS_INPUT\n\nWhich account?")) == .result(text: "Which account?", outcome: .needsInput, sessionID: "s1"))
+    }
+    @Test func incomplete() {
+        #expect(StreamParser.parse(result("STATUS: INCOMPLETE\nStopped at login")) == .result(text: "Stopped at login", outcome: .incomplete, sessionID: "s1"))
+    }
+    @Test func missingMarkerIsIncomplete() {
+        #expect(StreamParser.parse(result("All good")) == .result(text: "All good", outcome: .incomplete, sessionID: "s1"))
+    }
+    @Test func unknownMarkerIsIncomplete() {
+        #expect(StreamParser.parse(result("STATUS: GREAT\nyes")) == .result(text: "STATUS: GREAT\nyes", outcome: .incomplete, sessionID: "s1"))
+    }
+    @Test func sameLineAnswer() {
+        #expect(StreamParser.parse(result("STATUS: DONE all set")) == .result(text: "all set", outcome: .done, sessionID: "s1"))
+    }
+    @Test func turnLimitIsIncompleteEvenIfTextSaysDone() {
+        #expect(StreamParser.parse(result("STATUS: DONE\nok", subtype: "error_max_turns")) == .result(text: "ok", outcome: .incomplete, sessionID: "s1"))
+    }
+    @Test func errorKeepsSession() {
+        #expect(StreamParser.parse(result("boom", error: true)) == .error(text: "boom", sessionID: "s1"))
+    }
+    @Test func nonJSONIgnored() {
+        #expect(StreamParser.parse("not json") == nil)
+        #expect(StreamParser.parse("") == nil)
+    }
+    @Test func stepDescriptions() {
+        let line = #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__deskdive__desktop_act","input":{"update":{"semantic_action":{"intent":"launch_app","target":"Chrome"}}}}]}}"#
+        #expect(StreamParser.parse(line) == .step("Opening Chrome"))
+        #expect(StreamParser.describe(tool: "mcp__deskdive__desktop_observe", input: nil) == "Looking at the screen")
+        #expect(StreamParser.describe(tool: "mcp__deskdive__session_status", input: nil) == nil)
+    }
+    @Test func argumentsKeepTaskIntactAndResume() {
+        let task = "say \"hi\" $HOME `ls`\nline2 -x"
+        let a = ClaudeCommand.arguments(task: task, sessionID: nil)
+        #expect(a.last == task)
+        #expect(a[a.count - 2] == "--")
+        #expect(!a.contains("--resume"))
+        #expect(a.contains("--allowedTools=mcp__deskdive__*"))
+        let b = ClaudeCommand.arguments(task: "blue", sessionID: "abc")
+        let i = b.firstIndex(of: "--resume")!
+        #expect(b[i + 1] == "abc")
+        #expect(i < b.count - 2)
+        #expect(!ClaudeCommand.arguments(task: "x", sessionID: "").contains("--resume"))
+    }
+}

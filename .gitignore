@@ -1,1 +1,5 @@
 .superpowers/
+.build/
+build/
+.DS_Store
+*.xcodeproj
