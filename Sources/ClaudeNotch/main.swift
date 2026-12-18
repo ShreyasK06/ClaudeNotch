@@ -1,6 +1,25 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import ClaudeNotchCore
+
+/// Launch at login via the system login-item API (shows up in System Settings > General > Login Items).
+enum LoginItem {
+    static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
+    static var status: String {
+        switch SMAppService.mainApp.status {
+        case .enabled: return "enabled"
+        case .notRegistered: return "not registered"
+        case .requiresApproval: return "requires approval in System Settings > General > Login Items"
+        case .notFound: return "not found (run it from an installed .app)"
+        @unknown default: return "unknown"
+        }
+    }
+    @discardableResult static func set(_ on: Bool) -> Bool {
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; return true }
+        catch { NSLog("ClaudeNotch login item: \(error)"); return false }
+    }
+}
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -32,6 +51,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Open Chat  (⌃⌥C)", action: #selector(chatAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "New Conversation", action: #selector(newAction), keyEquivalent: "").target = self
         menu.addItem(.separator())
+        let login = menu.addItem(withTitle: "Launch at Login", action: #selector(loginAction(_:)), keyEquivalent: "")
+        login.target = self
+        login.state = LoginItem.isEnabled ? .on : .off
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Claude Notch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         statusItem = item
@@ -39,6 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func askAction() { island.toggleInput() }
     @objc private func chatAction() { chat.show() }
+    @objc private func loginAction(_ item: NSMenuItem) {
+        LoginItem.set(!LoginItem.isEnabled)
+        item.state = LoginItem.isEnabled ? .on : .off
+    }
     @objc private func newAction() { agent.newConversation() }
 
     /// claudenotch://ask?text=...  and claudenotch://chat
@@ -92,7 +119,11 @@ func snapshot(mode: String, path: String) {
 }
 
 let args = CommandLine.arguments
-if args.count >= 4, args[1] == "--snapshot" {
+if args.count >= 2, args[1] == "--login" {
+    // ClaudeNotch --login on|off|status
+    if args.count >= 3, args[2] == "on" || args[2] == "off" { LoginItem.set(args[2] == "on") }
+    print("launch at login: \(LoginItem.status)")
+} else if args.count >= 4, args[1] == "--snapshot" {
     MainActor.assumeIsolated { snapshot(mode: args[2], path: args[3]) }
 } else {
     MainActor.assumeIsolated {

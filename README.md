@@ -23,7 +23,7 @@ The app is ad-hoc signed. It needs no Accessibility permission for its hotkeys; 
 |---|---|
 | **Ctrl+Option+S** | Open the island input (press again to hide) |
 | **Ctrl+Option+C** | Open the chat window |
-| Sparkle icon in the menu bar | Ask, open chat, new conversation, quit |
+| Sparkle icon in the menu bar | Ask, open chat, new conversation, **Launch at Login** toggle, quit |
 
 - **Working:** a faint glowing edge, bouncing dots, the current step and **Stop**. A running task is never hidden.
 - **Needs you / not finished:** the island turns amber, plays a sound, shows Claude's question and a reply box, and stays until you dismiss it.
@@ -32,6 +32,9 @@ The app is ad-hoc signed. It needs no Accessibility permission for its hotkeys; 
 
 ### How it knows a task is really finished
 Claude must end its final message with `STATUS: DONE`, `STATUS: NEEDS_INPUT` or `STATUS: INCOMPLETE`. Only DONE counts as finished. A missing marker, an error, hitting the turn limit, or the process exiting without an answer are all treated as **not finished**, never as done.
+
+### Launch at login
+Toggle it from the menu-bar icon, or `ClaudeNotch --login on|off|status` (run the binary inside the installed `.app`). It uses the system login-item API, so it also appears in System Settings > General > Login Items; macOS may ask you to approve it there.
 
 ### Scripting
 `claudenotch://ask?text=...&continue=1` and `claudenotch://chat`.
