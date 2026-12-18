@@ -40,15 +40,33 @@ function M.describe(name, input)
   return nil
 end
 
+local OUTCOMES = { DONE = "done", NEEDS_INPUT = "needs_input", INCOMPLETE = "incomplete" }
+
+---Splits the leading "STATUS: X" line off the final message.
+---A missing or unknown marker counts as "incomplete": never silently "done".
+---@param text string
+---@return "done"|"needs_input"|"incomplete" outcome, string body
+function M.split_status(text)
+  local word, rest = text:match("^%s*STATUS:%s*([%w_]+)[ \t]*\n?(.*)$")
+  local outcome = word and OUTCOMES[word:upper()]
+  if not outcome then return "incomplete", text end
+  return outcome, (rest:gsub("^%s+", ""))
+end
+
 ---@param line string
----@return {kind: "step"|"result"|"error"|"ignore", text: string?}
+---@return {kind: "step"|"result"|"error"|"ignore", text: string?, outcome: string?, session_id: string?}
 function M.parse(line)
   local ev = (line ~= "") and M.decode(line) or nil
   if type(ev) ~= "table" then return { kind = "ignore" } end
 
   if ev.type == "result" then
     local text = type(ev.result) == "string" and ev.result or ""
-    return { kind = ev.is_error and "error" or "result", text = text }
+    local sid = type(ev.session_id) == "string" and ev.session_id or nil
+    if ev.is_error then return { kind = "error", text = text, session_id = sid } end
+    local outcome, body = M.split_status(text)
+    -- Ran out of turns/budget: whatever the text claims, the work is not finished.
+    if ev.subtype ~= nil and ev.subtype ~= "success" then outcome = "incomplete" end
+    return { kind = "result", text = body, outcome = outcome, session_id = sid }
   end
 
   if ev.type == "assistant" and type(ev.message) == "table" and type(ev.message.content) == "table" then

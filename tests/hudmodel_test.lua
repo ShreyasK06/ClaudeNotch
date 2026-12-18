@@ -47,3 +47,22 @@ test("start after finish clears old lines and result", function()
   local v = m:view()
   assert(#v.lines == 0 and v.result == nil and v.status == "running")
 end)
+
+test("finish with outcome done is a plain finished state", function()
+  local m = hudmodel.new(); m:start(); m:finish("ok", "done", "s1")
+  local v = m:view()
+  assert(v.status == "done" and v.result == "ok")
+end)
+
+test("finish with needs_input or incomplete asks for attention and keeps the session", function()
+  for _, o in ipairs({ "needs_input", "incomplete" }) do
+    local m = hudmodel.new(); m:start(); m:finish("Which one?", o, "s1")
+    local v = m:view()
+    assert(v.status == "attention" and v.outcome == o and v.session_id == "s1" and v.result == "Which one?")
+  end
+end)
+
+test("finish without an outcome stays 'done' (backward compatible)", function()
+  local m = hudmodel.new(); m:start(); m:finish("x")
+  assert(m:view().status == "done")
+end)

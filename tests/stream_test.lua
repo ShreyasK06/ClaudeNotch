@@ -60,3 +60,40 @@ test("parse reads input from the tool_use block", function()
   local line = '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__deskdive__desktop_act","input":{"update":{"semantic_action":{"intent":"launch_app","target":"Google Chrome"}}}}]}}'
   assert(stream.parse(line).text == "Opening Google Chrome")
 end)
+
+-- Outcome protocol: the final message starts with a STATUS line.
+local function result_line(text, extra)
+  return '{"type":"result","is_error":false,"subtype":"success","session_id":"abc-123","result":' .. string.format("%q", text):gsub("\\\n", "\\n") .. (extra or "") .. "}"
+end
+
+test("STATUS: DONE is stripped and reported as done, with session id", function()
+  local r = stream.parse(result_line("STATUS: DONE\nChrome is open"))
+  assert(r.kind == "result" and r.outcome == "done", tostring(r.outcome))
+  assert(r.text == "Chrome is open", r.text)
+  assert(r.session_id == "abc-123")
+end)
+
+test("STATUS: NEEDS_INPUT is reported so the panel can ask the user", function()
+  local r = stream.parse(result_line("STATUS: NEEDS_INPUT\nWhich account should I use?"))
+  assert(r.outcome == "needs_input" and r.text == "Which account should I use?", r.text)
+end)
+
+test("STATUS: INCOMPLETE is reported", function()
+  local r = stream.parse(result_line("STATUS: INCOMPLETE\nStopped at the login page"))
+  assert(r.outcome == "incomplete" and r.text == "Stopped at the login page")
+end)
+
+test("no STATUS marker counts as incomplete, never as silently done", function()
+  local r = stream.parse(result_line("All good"))
+  assert(r.outcome == "incomplete" and r.text == "All good")
+end)
+
+test("hitting the turn limit is incomplete even if the text claims DONE", function()
+  local line = '{"type":"result","is_error":false,"subtype":"error_max_turns","session_id":"s","result":"STATUS: DONE\\nok"}'
+  assert(stream.parse(line).outcome == "incomplete")
+end)
+
+test("error result keeps the session id so it can be resumed", function()
+  local r = stream.parse('{"type":"result","is_error":true,"session_id":"s9","result":"boom"}')
+  assert(r.kind == "error" and r.session_id == "s9")
+end)

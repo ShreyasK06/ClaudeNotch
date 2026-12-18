@@ -37,3 +37,28 @@ test("is_blank true for empty and whitespace-only", function()
   assert(runner.is_blank(nil) == true)
   assert(runner.is_blank(" open chrome ") == false)
 end)
+
+test("build_args with a session id resumes it, before the -- separator", function()
+  local args = runner.build_args("my answer", "sess-1")
+  local at
+  for i, a in ipairs(args) do if a == "--resume" then at = i end end
+  assert(at and args[at + 1] == "sess-1", "--resume <id> present")
+  assert(args[#args] == "my answer" and args[#args - 1] == "--")
+  assert(at + 1 < #args - 1, "resume comes before --")
+end)
+
+test("build_args without a session id does not resume", function()
+  assert(not has(runner.build_args("x"), "--resume"))
+end)
+
+test("system prompt requires a STATUS line and forbids guessing past a blocker", function()
+  local args, p = runner.build_args("x"), nil
+  for i, a in ipairs(args) do if a == "--append-system-prompt" then p = args[i + 1] end end
+  for _, w in ipairs({ "STATUS: DONE", "STATUS: NEEDS_INPUT", "STATUS: INCOMPLETE" }) do
+    assert(p:find(w, 1, true), "prompt mentions " .. w)
+  end
+end)
+
+test("empty session id is treated as no session", function()
+  assert(not has(runner.build_args("x", ""), "--resume"))
+end)

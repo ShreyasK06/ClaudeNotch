@@ -88,7 +88,7 @@ function M.html(run)
     'body{font:14px -apple-system,sans-serif;background:#16171b;color:#e8e8ea;margin:20px;line-height:1.5}',
     'h2{margin:0 0 4px}.task{color:#9aa0aa;margin-bottom:14px;white-space:pre-wrap}',
     '.status{display:inline-block;padding:2px 10px;border-radius:10px;background:#2a2c33;font-size:12px}',
-    '.done{background:#1f4d2e}.failed{background:#5a2323}.running{background:#4d4420}',
+    '.done{background:#1f4d2e}.needs_input,.incomplete{background:#5a4a1a}.failed{background:#5a2323}.running{background:#4d4420}',
     'li{margin:4px 0}.ts{color:#7b8290;font-size:12px;margin-right:8px}',
     '.result{margin:14px 0;padding:10px 12px;background:#1d2a21;border-radius:8px;white-space:pre-wrap}',
     'pre{background:#101114;padding:10px;border-radius:8px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}',

@@ -16,6 +16,9 @@ Claude is given only `mcp__deskdive__*` tools (no shell, no file edits). DeskDiv
 ## Tests
 `lua tests/stream_test.lua && lua tests/runner_test.lua && lua tests/hudmodel_test.lua` (needs `brew install lua`).
 
+## When Claude needs you (follow-up)
+Claude must start its final message with `STATUS: DONE`, `STATUS: NEEDS_INPUT` or `STATUS: INCOMPLETE`. Only DONE auto-hides. Otherwise the panel turns amber ("needs your input" / "did NOT finish"), stays up until you close it, shows Claude's question, and a sticky notification with a sound fires. Click **Reply** or press **Ctrl+Option+R** to answer; it continues the same Claude session (`claude --resume`). A missing marker, a turn-limit stop, an error, or an exit with no answer all count as not finished, never as done. Ctrl+Option+R still works after you close the panel, until the next run starts.
+
 ## Logs
 Every run is saved to `~/.claude-hotkey/logs/` (last 20 kept; stored only on your Mac, never in this repo). Click **Details** on the panel or press **Ctrl+Option+L** to open a large window with the run's steps, answer and technical details; it follows a running task live and lets you pick past runs. Raw events are capped at 4000 characters each so screenshots never fill the logs.
 
