@@ -52,10 +52,19 @@ final class Agent: ObservableObject {
     private var stopped = false
     private var gotResult = false
     private let storeURL: URL?
+    /// A task waiting for permissions; it starts by itself once both are granted.
+    private var pending: (text: String, continuing: Bool)?
+    /// Opens the chat window with the permissions card and asks macOS for whatever is missing.
+    var onNeedsPermission: () -> Void = {}
 
     init(storeURL: URL?) {
         self.storeURL = storeURL
         load()
+        PermissionModel.shared.onAllGranted = { [weak self] in
+            guard let self, let p = self.pending else { return }
+            self.pending = nil
+            self.send(p.text, continuing: p.continuing)
+        }
     }
 
     var isRunning: Bool { phase == .running }
@@ -83,6 +92,24 @@ final class Agent: ObservableObject {
     func send(_ text: String, continuing: Bool) {
         let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty, !isRunning else { return }
+        // Claude can only see and control the Mac if macOS has granted this app both permissions. Check first,
+        // so a missing permission is explained here instead of failing deep inside DeskDive.
+        let perm = PermissionModel.shared
+        perm.refresh()
+        if !perm.allGranted {
+            pending = (task, continuing)
+            if !continuing || sessionID == nil { sessionID = nil; messages = [] }
+            messages.append(ChatMessage(role: .user, text: task))
+            messages.append(ChatMessage(role: .assistant,
+                text: "I can't see or control your screen yet. Claude Notch needs Screen Recording and Accessibility permission, once. I've opened the setup: turn both on and I'll start your task automatically.",
+                outcome: .needsInput))
+            phase = .attention(.needsInput)
+            island = .attention
+            save()
+            onNeedsPermission()
+            return
+        }
+        pending = nil
         if !continuing || sessionID == nil {
             sessionID = nil
             messages = []
@@ -196,6 +223,16 @@ final class Agent: ObservableObject {
 
     private func finish(text: String, outcome: Outcome) {
         process = nil
+        var text = text
+        if outcome == .done {
+            PermissionModel.shared.captureFailed = false
+        } else if PermissionHints.looksLikePermissionError(text) {
+            // DeskDive could not capture the screen: say so plainly and offer the one-click repair.
+            text += "\n\nThis looks like a macOS permission problem. Open the chat window and press Repair permissions."
+            PermissionModel.shared.refresh()
+            if PermissionModel.shared.allGranted { PermissionModel.shared.captureFailed = true }
+            onNeedsPermission()
+        }
         messages.append(ChatMessage(role: .assistant, text: text, outcome: outcome))
         if outcome == .done {
             phase = .done

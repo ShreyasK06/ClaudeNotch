@@ -55,4 +55,12 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         #expect(i < b.count - 2)
         #expect(!ClaudeCommand.arguments(task: "x", sessionID: "").contains("--resume"))
     }
+
+    @Test func permissionErrorsAreRecognised() {
+        #expect(PermissionHints.looksLikePermissionError("Desktop unavailable: CGPreflightScreenCaptureAccess"))
+        #expect(PermissionHints.looksLikePermissionError("STATUS INCOMPLETE: DeskDive could not capture the screen, Screen Recording permission is missing"))
+        #expect(PermissionHints.looksLikePermissionError("macOS has not authorized accessibility control"))
+        #expect(!PermissionHints.looksLikePermissionError("Chrome is open on your main display."))
+        #expect(!PermissionHints.looksLikePermissionError("Which Google account should I use: personal or school?"))
+    }
 }

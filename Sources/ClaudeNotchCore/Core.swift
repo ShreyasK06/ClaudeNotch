@@ -119,3 +119,14 @@ public enum ClaudeCommand {
         return args
     }
 }
+
+public enum PermissionHints {
+    /// Does this Claude/DeskDive message look like a macOS permission failure (screen capture or accessibility)?
+    public static func looksLikePermissionError(_ text: String) -> Bool {
+        let t = text.lowercased()
+        let signals = ["cgpreflightscreencaptureaccess", "desktop unavailable", "screencapturekit",
+                       "screen recording", "screen capture", "not authorized", "permission"]
+        let topics = ["screen", "capture", "desktop", "accessib"]
+        return signals.contains { t.contains($0) } && topics.contains { t.contains($0) }
+    }
+}

@@ -31,6 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         island.openChat = { [weak self] in self?.chat.show() }
         _ = island
+        agent.onNeedsPermission = { [weak self] in
+            self?.chat.show()
+            let perm = PermissionModel.shared
+            if !perm.screen { perm.grant(.screenRecording) }
+            else if !perm.accessibility { perm.grant(.accessibility) }
+        }
 
         let okS = HotKey.register(keyCode: HotKey.keyS, modifiers: HotKey.controlOption, id: 1) { [weak self] in self?.island.toggleInput() }
         HotKey.register(keyCode: HotKey.keyC, modifiers: HotKey.controlOption, id: 2) { [weak self] in self?.chat.show() }

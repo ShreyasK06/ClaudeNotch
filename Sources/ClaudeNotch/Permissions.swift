@@ -16,9 +16,14 @@ final class PermissionModel: ObservableObject {
     @Published private(set) var accessibility = AXIsProcessTrusted()
     /// Show the card even when everything is granted (menu item "Permissions…").
     @Published var forceShow = false
+    /// macOS says both are granted but a real capture still failed: a stale entry that needs repair.
+    @Published var captureFailed = false
 
     var allGranted: Bool { screen && accessibility }
-    var needsAttention: Bool { !allGranted || forceShow }
+    var needsAttention: Bool { !allGranted || forceShow || captureFailed }
+    /// Called once when both permissions flip from missing to granted (lets a waiting task start by itself).
+    var onAllGranted: (() -> Void)?
+    private var wasAll = false
 
     private var timer: Timer?
 
@@ -32,6 +37,20 @@ final class PermissionModel: ObservableObject {
         let s = CGPreflightScreenCaptureAccess(), a = AXIsProcessTrusted()
         if s != screen { screen = s }
         if a != accessibility { accessibility = a }
+        if allGranted && !wasAll { onAllGranted?() }
+        wasAll = allGranted
+    }
+
+    /// One-click repair for a stale grant: forget this app's entries, then restart and ask again.
+    func repair() {
+        for service in ["ScreenCapture", "Accessibility"] {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            p.arguments = ["reset", service, Bundle.main.bundleIdentifier ?? ""]
+            try? p.run(); p.waitUntilExit()
+        }
+        captureFailed = false
+        relaunch()
     }
 
     func granted(_ kind: PermissionKind) -> Bool { kind == .screenRecording ? screen : accessibility }
@@ -74,12 +93,21 @@ struct PermissionsCard: View {
             HStack {
                 Image(systemName: perm.allGranted ? "checkmark.shield.fill" : "lock.shield.fill")
                     .foregroundStyle(perm.allGranted ? .green : Color(red: 1, green: 0.72, blue: 0.3))
-                Text(perm.allGranted ? "You're all set" : "Two quick permissions to set up")
+                Text(perm.captureFailed ? "Screen capture is blocked" : (perm.allGranted ? "You're all set" : "Two quick permissions to set up"))
                     .font(.system(size: 13.5, weight: .semibold))
                 Spacer()
                 if perm.allGranted {
                     Button("Done") { perm.forceShow = false }.buttonStyle(.plain).foregroundStyle(.secondary)
                 }
+            }
+            if perm.captureFailed {
+                Text("macOS lists the permission as on, but capturing the screen still failed. That means the entry is stale. Repair forgets it, restarts the app and asks again, once.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                Button { perm.repair() } label: {
+                    Text("Repair permissions").font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(Color(red: 1, green: 0.55, blue: 0.3), in: Capsule()).foregroundStyle(.white)
+                }.buttonStyle(.plain)
             }
             if !perm.allGranted {
                 Text("Claude controls your Mac through this app, so macOS needs your OK once. You only do this one time.")
@@ -87,7 +115,7 @@ struct PermissionsCard: View {
             }
             row(.screenRecording, "Screen Recording", "lets Claude see your screen", "rectangle.dashed.badge.record")
             row(.accessibility, "Accessibility", "lets Claude click and type for you", "cursorarrow.click.2")
-            if !perm.allGranted {
+            if !perm.allGranted && !perm.captureFailed {
                 HStack(spacing: 6) {
                     Text("Turned it on but it still says not granted?")
                     Button("Restart Claude Notch") { perm.relaunch() }.buttonStyle(.plain).foregroundStyle(Color(red: 0.5, green: 0.7, blue: 1))

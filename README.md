@@ -60,7 +60,9 @@ open ~/Applications/ClaudeNotch.app
 ```
 (DeskDive v0.4+ also has `deskdive connect claude-code`; `claude mcp add` works with every version.)
 
-### macOS permissions (one time)
+### macOS permissions
+**What the app does if a permission is missing:** it checks both permissions before every task. If one is missing it does not start the task: it tells you, opens the setup (and the exact System Settings pane), keeps your task, and starts it by itself the moment you grant the permission. If macOS says a permission is on but screen capture still fails (a stale entry), the chat window shows a **Repair permissions** button that forgets the stale entry, restarts the app and asks again once.
+ (one time)
 Claude controls the screen through DeskDive, which runs as a child of Claude Notch, so macOS attributes the screen capture and input to **Claude Notch**. That is the only app you need to allow (not Terminal, not `claude`, not DeskDive).
 
 The first time it opens, Claude Notch shows a small checklist in its chat window and asks macOS itself, so it appears in the right list:
