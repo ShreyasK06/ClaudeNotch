@@ -4,7 +4,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { buildArgs, parseLine, friendlyError, DEFAULT_CONTROL } = require('./core');
+const { buildArgs, parseLine, friendlyError, findWingetToolDirs, DEFAULT_CONTROL } = require('./core');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -70,7 +70,7 @@ function resolveClaude() {
 function extraDirs() {
   const home = os.homedir(), local = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
   return [path.join(home, '.local', 'bin'), path.join(home, '.cargo', 'bin'), path.join(local, 'Microsoft', 'WinGet', 'Links'),
-    path.join(local, 'Programs', 'uv'), '/opt/homebrew/bin', '/usr/local/bin'];
+    path.join(local, 'Programs', 'uv'), ...findWingetToolDirs(local, fs, path.join), '/opt/homebrew/bin', '/usr/local/bin'];
 }
 function pathKey(env) { return Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH'; }
 function withExtendedPath(env) {

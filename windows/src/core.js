@@ -102,4 +102,12 @@ function friendlyError(text, control = DEFAULT_CONTROL) {
   return null;
 }
 
-module.exports = { friendlyError, SYSTEM_PROMPT, DEFAULT_CONTROL, buildArgs, splitStatus, describe, parseLine };
+/** winget installs uv under WinGet\\Packages\\astral-sh.uv_*, which is not on PATH until you sign out and in. Find it. */
+function findWingetToolDirs(localAppData, fs, join, prefix = 'astral-sh.uv') {
+  const root = join(localAppData, 'Microsoft', 'WinGet', 'Packages');
+  try {
+    return fs.readdirSync(root).filter((n) => n.toLowerCase().startsWith(prefix.toLowerCase())).map((n) => join(root, n));
+  } catch { return []; }
+}
+
+module.exports = { findWingetToolDirs, friendlyError, SYSTEM_PROMPT, DEFAULT_CONTROL, buildArgs, splitStatus, describe, parseLine };

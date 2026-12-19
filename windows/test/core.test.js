@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildArgs, splitStatus, describe, parseLine, friendlyError, DEFAULT_CONTROL } = require('../src/core');
+const { buildArgs, splitStatus, describe, parseLine, friendlyError, findWingetToolDirs, DEFAULT_CONTROL } = require('../src/core');
 
 test('status line decides the outcome', () => {
   assert.deepEqual(splitStatus('STATUS: DONE\n\nOpened it.'), ['done', 'Opened it.']);
@@ -54,4 +54,16 @@ test('control server failures get an actionable message', () => {
   assert.match(friendlyError('MCP server "windows-mcp" failed to connect ("Connection closed")'), /winget install --source winget astral-sh\.uv/);
   assert.equal(friendlyError('STATUS: DONE'), null);
   assert.equal(friendlyError(''), null);
+});
+
+test('finds uv where winget puts it', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cn-winget-'));
+  const pk = path.join(base, 'Microsoft', 'WinGet', 'Packages');
+  fs.mkdirSync(path.join(pk, 'astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe'), { recursive: true });
+  fs.mkdirSync(path.join(pk, 'Other.Tool_x'), { recursive: true });
+  const dirs = findWingetToolDirs(base, fs, path.join);
+  assert.equal(dirs.length, 1);
+  assert.match(dirs[0], /astral-sh\.uv_/);
+  assert.deepEqual(findWingetToolDirs(path.join(base, 'nope'), fs, path.join), []);
 });
