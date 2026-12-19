@@ -1,0 +1,24 @@
+{
+  "name": "claude-notch-windows",
+  "version": "0.1.0",
+  "description": "Claude Notch for Windows: a top-of-screen island that lets Claude Code use your PC, with follow-ups.",
+  "main": "src/main.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "io.github.shreyask06.claudenotch",
+    "productName": "Claude Notch",
+    "files": ["src/**", "assets/**", "package.json"],
+    "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "nsis": { "oneClick": true, "perMachine": false }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  }
+}

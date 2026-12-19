@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self'">
+<style>
+  *{box-sizing:border-box;margin:0}
+  html,body{background:transparent;overflow:hidden;font:13px "Segoe UI",system-ui,sans-serif;color:#fff;user-select:none}
+  #wrap{display:flex;justify-content:center;padding:0 12px 20px}
+  #pill{position:relative;width:100%;background:#000;border-radius:0 0 26px 26px;padding:12px 16px 14px;
+    box-shadow:0 14px 34px rgba(0,0,0,.55);transform-origin:top center;animation:grow .42s cubic-bezier(.2,1.1,.3,1)}
+  @keyframes grow{from{transform:scaleX(.45) scaleY(.5);opacity:0}to{transform:none;opacity:1}}
+  #pill::after{content:"";position:absolute;inset:auto 14px 0 14px;height:2px;border-radius:2px;opacity:.9}
+  .running #pill::after{background:linear-gradient(90deg,#a78bfa,#38bdf8,#34d399,#fbbf24,#f472b6,#a78bfa);background-size:300% 100%;animation:sweep 2.4s linear infinite}
+  .attention #pill::after{background:#fbbf24;animation:pulse 1.4s ease-in-out infinite}
+  .done #pill::after{background:#34d399}
+  @keyframes sweep{to{background-position:300% 0}} @keyframes pulse{50%{opacity:.25}}
+  .row{display:flex;align-items:center;gap:10px}
+  input{flex:1;background:rgba(255,255,255,.09);border:0;outline:0;color:#fff;font:inherit;font-size:14px;padding:10px 14px;border-radius:14px;user-select:text}
+  input::placeholder{color:#8b8b97}
+  .dots{display:flex;gap:4px} .dots i{width:6px;height:6px;border-radius:50%;background:#a78bfa;animation:b 1s ease-in-out infinite}
+  .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+  @keyframes b{50%{transform:translateY(-4px);opacity:.5}}
+  .step{flex:1;color:#cfcfd8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  button{border:0;border-radius:999px;padding:6px 13px;font:inherit;font-weight:600;cursor:pointer;color:#fff;background:rgba(255,255,255,.14)}
+  button:hover{background:rgba(255,255,255,.22)} .stop{background:#ef4444} .go{background:#3b82f6}
+  .msg{margin:10px 2px 10px;max-height:170px;overflow:auto;line-height:1.45;color:#e6e6ee;user-select:text}
+  .tag{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+  .warn .tag,.warn{color:#fbbf24}.ok .tag{color:#34d399}.bad .tag{color:#f87171}
+  code{background:rgba(255,255,255,.12);padding:0 4px;border-radius:4px}
+  .hint{color:#7d7d8a;font-size:11px;margin-top:8px;text-align:center}
+</style></head><body><div id="wrap"><div id="pill"></div></div>
+<script src="ui.js"></script>
+<script src="island.js"></script></body></html>
