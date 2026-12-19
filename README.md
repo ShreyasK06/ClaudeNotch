@@ -121,7 +121,7 @@ This repo started as `claude-hotkey`, a Hammerspoon script. The native app repla
 ## Windows (early preview)
 A separate Windows app lives in [`windows/`](windows/). It is an Electron app with the same island, chat window, `STATUS:` follow-up rule and `--resume`, using a Windows desktop-control MCP server (default: [Windows-MCP](https://pypi.org/project/windows-mcp/) through `uvx`) in place of DeskDive. Shell tools are blocked so Claude can only see and click.
 
-Status: the shared logic and UI are tested, and the full flow was run on a Mac against DeskDive. It has **not** yet been run on Windows. Build an installer with `cd windows && npm install && npm run dist`, or take it from the "Windows app" GitHub Action. Needs Claude Code signed in, and `uv` installed for the default control server. To use a different control server, edit the settings file from the tray menu.
+Status: the shared logic and UI are tested, and the full flow was run on a Mac against DeskDive. It has **not** yet been run on Windows. Build an installer with `cd windows && npm install && npm run dist`, or take it from the "Windows app" GitHub Action. Needs Claude Code signed in, and `uv` installed for the default control server (`winget install --source winget astral-sh.uv`; the plain `winget install astral-sh.uv` can fail with a Microsoft Store certificate error). To use a different control server, edit the settings file from the tray menu.
 
 ## Speed
 Claude is started with only DeskDive loaded (`--strict-mcp-config`, no slash commands, project settings only). Startup drops from about 4s to about 1.5s. If DeskDive isn't found in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, it falls back to the normal setup.
