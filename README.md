@@ -1,10 +1,32 @@
 # Claude Notch
 
-A Mac app that lives at the top-centre of your screen like a Dynamic Island. Press a hotkey, type or dictate a task, and Claude does it on your Mac. If Claude needs you or can't finish, the island tells you, and you can keep talking to it.
+An app for **Mac and Windows** that lives at the top-centre of your screen like a Dynamic Island. Press a hotkey, type or dictate a task, and Claude does it on your computer. If Claude needs you or can't finish, the island tells you, and you can keep talking to it.
 
 It grows out of the notch, shows what Claude is doing, and stays out of the way when it isn't.
 
-## Set it up with one prompt
+## Install
+
+You need [Claude Code](https://claude.com/claude-code) installed and signed in (a Claude subscription is enough). Then pick your system. Each command checks what is missing and tells you what to do.
+
+**Mac** (macOS 14 or newer). Paste in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ShreyasK06/ClaudeNotch/main/scripts/install-mac.sh | bash
+```
+
+It builds the app on your Mac and installs it to `~/Applications`. Run it again any time to update. First launch asks for Screen Recording and Accessibility once.
+
+**Windows** (Windows 10 or 11). Paste in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/ShreyasK06/ClaudeNotch/main/scripts/install-windows.ps1 | iex
+```
+
+It downloads the latest installer from [Releases](https://github.com/ShreyasK06/ClaudeNotch/releases) and runs it. The Windows app is an early preview: it is not code-signed yet, so SmartScreen may ask you to choose "More info", then "Run anyway".
+
+Prefer to read a script before running it? Both are in [`scripts/`](scripts/). Then press **Ctrl+Option+S** (Mac) or **Ctrl+Alt+S** (Windows).
+
+## Or set it up with one prompt (Mac)
 
 Open [Claude Code](https://claude.com/claude-code) in any folder and paste this. Claude Code will do the whole setup and ask you before each command.
 
