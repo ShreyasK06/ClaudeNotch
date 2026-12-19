@@ -16,7 +16,7 @@ Set up Claude Notch on this Mac, end to end. Do these in order, and tell me abou
 3. Connect DeskDive to Claude Code with its own HUD hidden (Claude Notch has its own): `claude mcp add --scope user deskdive -- ~/.local/bin/deskdive mcp --headless`. If a `deskdive` MCP entry already exists, keep it and just make sure its args end with `mcp --headless`. Do not touch any other MCP servers or settings.
 4. Build and install the app: `git clone https://github.com/ShreyasK06/ClaudeNotch.git ~/ClaudeNotch` (if that folder already exists, `git pull` in it instead), then `cd ~/ClaudeNotch && INSTALL=1 scripts/build-app.sh`, then `open ~/Applications/ClaudeNotch.app`.
 5. Launch at login: `~/Applications/ClaudeNotch.app/Contents/MacOS/ClaudeNotch --login on`.
-6. Permissions: tell me exactly which macOS permissions to grant (Screen & System Audio Recording and Accessibility, for Claude Notch, and for DeskDive if it asks), open the right System Settings pane, and wait for me to confirm.
+6. Permissions: Claude Notch opens a short checklist the first time it runs (Screen Recording and Accessibility). Tell me to click **Allow…** on each row, switch on **Claude Notch** in the System Settings pane that opens, and wait for me to confirm. Then verify with `open -n ~/Applications/ClaudeNotch.app --args --permissions /tmp/notch-perms.json && sleep 2 && cat /tmp/notch-perms.json`, which should show both as true.
 7. Verify and report: `claude mcp list` shows deskdive as Connected, `~/Applications/ClaudeNotch.app/Contents/MacOS/ClaudeNotch --login status` says enabled, and the app is running. Then tell me to press Ctrl+Option+S and try "open Notes".
 ````
 
@@ -60,10 +60,19 @@ open ~/Applications/ClaudeNotch.app
 ```
 (DeskDive v0.4+ also has `deskdive connect claude-code`; `claude mcp add` works with every version.)
 
-### macOS permissions
-Claude controls the screen through DeskDive, so macOS will ask for **Screen & System Audio Recording** and **Accessibility**. Grant them to Claude Notch (the app that starts everything), and to DeskDive or your terminal if asked. If a task fails with a screen-capture error, a permission has lapsed: re-enable it in System Settings > Privacy & Security, then quit and reopen Claude Notch. The hotkeys themselves need no permission.
+### macOS permissions (one time)
+Claude controls the screen through DeskDive, which runs as a child of Claude Notch, so macOS attributes the screen capture and input to **Claude Notch**. That is the only app you need to allow (not Terminal, not `claude`, not DeskDive).
 
-The app is ad-hoc signed, so macOS may ask you to approve it the first time you open it.
+The first time it opens, Claude Notch shows a small checklist in its chat window and asks macOS itself, so it appears in the right list:
+1. **Screen Recording**: click **Allow…**, then switch on *Claude Notch* in System Settings > Privacy & Security > Screen & System Audio Recording.
+2. **Accessibility**: same, in Privacy & Security > Accessibility.
+
+The checklist updates live and disappears once both are on. If a switch is on but the row still says not granted, click **Restart Claude Notch**. Reopen the checklist any time from the menu-bar icon > **Permissions…**, and check from a terminal with `open -n ~/Applications/ClaudeNotch.app --args --permissions /tmp/p.json; cat /tmp/p.json`.
+
+**You grant once, and it sticks.** macOS remembers a grant by the app's code-signing identity. `scripts/build-app.sh` signs every build with the same local certificate ("Claude Notch Local Signing", created automatically on first build, stored in your login keychain, never leaves your Mac), so the grant survives rebuilds, updates and restarts. If no certificate can be created it falls back to an ad-hoc signature and prints a warning; in that case macOS treats every rebuild as a new app and asks again.
+macOS may also occasionally show its own "allow screen recording?" confirmation (Apple's periodic reminder). Click Allow; that is separate from the grant above.
+
+The hotkeys themselves need no permission. The app is not notarized, so macOS may ask you to approve it the first time you open it (right-click > Open, or System Settings > Privacy & Security > Open Anyway).
 
 ## Use
 | | |
@@ -96,7 +105,7 @@ Toggle it from the menu-bar icon, or `ClaudeNotch --login on|off|status` (run th
 ## Develop
 ```sh
 scripts/test.sh                 # swift-testing; works with only the Command Line Tools
-scripts/build-app.sh            # build/ClaudeNotch.app
+scripts/build-app.sh            # build/ClaudeNotch.app, signed with a stable local identity (see permissions above)
 .build/debug/ClaudeNotch --snapshot running out.png   # render a state offscreen (input|running|attention|done)
 ```
 Layout: `Sources/ClaudeNotchCore` (stream parsing, the `claude` command line, tested), `Sources/ClaudeNotch` (agent, island, chat, hotkeys).

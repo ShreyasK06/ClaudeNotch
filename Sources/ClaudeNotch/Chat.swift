@@ -23,6 +23,7 @@ private enum Theme {
 
 struct ChatView: View {
     @ObservedObject var agent: Agent
+    @ObservedObject private var perm = PermissionModel.shared
     @State private var draft = ""
     @FocusState private var focused: Bool
 
@@ -38,12 +39,17 @@ struct ChatView: View {
             Color.black.opacity(0.35).ignoresSafeArea()
             VStack(spacing: 0) {
                 header
+                if perm.needsAttention {
+                    PermissionsCard(perm: perm).padding(.horizontal, 18).padding(.top, 12)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 messages
                 composer
             }
         }
         .frame(minWidth: 440, minHeight: 520)
         .preferredColorScheme(.dark)
+        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: perm.needsAttention)
         .onAppear { focused = true }
     }
 

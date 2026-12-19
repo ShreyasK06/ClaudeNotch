@@ -37,6 +37,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !okS { NSLog("ClaudeNotch: Ctrl+Option+S is taken by another app (Hammerspoon?)") }
 
         setupStatusItem()
+
+        // First run: ask macOS for the permissions ourselves (so this app is the one listed) and show the checklist.
+        let perm = PermissionModel.shared
+        if !perm.allGranted {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+                self?.chat.show()
+            }
+        }
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                       forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
@@ -49,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Ask Claude…  (⌃⌥S)", action: #selector(askAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open Chat  (⌃⌥C)", action: #selector(chatAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Permissions…", action: #selector(permAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "New Conversation", action: #selector(newAction), keyEquivalent: "").target = self
         menu.addItem(.separator())
         let login = menu.addItem(withTitle: "Launch at Login", action: #selector(loginAction(_:)), keyEquivalent: "")
@@ -66,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LoginItem.set(!LoginItem.isEnabled)
         item.state = LoginItem.isEnabled ? .on : .off
     }
+    @objc private func permAction() { PermissionModel.shared.forceShow = true; chat.show() }
     @objc private func newAction() { agent.newConversation() }
 
     /// claudenotch://ask?text=...  and claudenotch://chat
@@ -119,7 +130,13 @@ func snapshot(mode: String, path: String) {
 }
 
 let args = CommandLine.arguments
-if args.count >= 2, args[1] == "--login" {
+if args.count >= 2, args[1] == "--permissions" {
+    // ClaudeNotch --permissions [outfile]: report what macOS says about THIS app's permissions.
+    // Run it as `open -n ~/Applications/ClaudeNotch.app --args --permissions /tmp/out.json` so the answer is for the app
+    // itself and not for the terminal you typed it in.
+    let json = "{\"screenRecording\": \(CGPreflightScreenCaptureAccess()), \"accessibility\": \(AXIsProcessTrusted())}\n"
+    if args.count >= 3 { try? json.write(toFile: args[2], atomically: true, encoding: .utf8) } else { print(json, terminator: "") }
+} else if args.count >= 2, args[1] == "--login" {
     // ClaudeNotch --login on|off|status
     if args.count >= 3, args[2] == "on" || args[2] == "off" { LoginItem.set(args[2] == "on") }
     print("launch at login: \(LoginItem.status)")
