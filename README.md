@@ -1,22 +1,69 @@
 # Claude Notch
 
-A Mac app that lives at the top-centre of your screen like a Dynamic Island. Press a hotkey, type or dictate a task, and Claude does it on your Mac through [DeskDive](https://github.com/lymvista/DeskDive). If Claude needs you or can't finish, the island tells you, and you can keep talking to it.
+A Mac app that lives at the top-centre of your screen like a Dynamic Island. Press a hotkey, type or dictate a task, and Claude does it on your Mac. If Claude needs you or can't finish, the island tells you, and you can keep talking to it.
 
 It grows out of the notch, shows what Claude is doing, and stays out of the way when it isn't.
 
+## Set it up with one prompt
+
+Open [Claude Code](https://claude.com/claude-code) in any folder and paste this. Claude Code will do the whole setup and ask you before each command.
+
+````text
+Set up Claude Notch on this Mac, end to end. Do these in order, and tell me about anything that fails instead of skipping it:
+
+1. Prerequisites: confirm macOS 14 or newer, that `claude` is on my PATH, and that the Xcode Command Line Tools are installed (`xcode-select -p`). If they are missing, run `xcode-select --install` and wait for me.
+2. DeskDive: if `~/.local/bin/deskdive` does not exist, install it with `curl -fsSL https://raw.githubusercontent.com/lymvista/DeskDive/main/scripts/install.sh | sh`. Then run `~/.local/bin/deskdive doctor --json` and fix any failing check that has a `fix` command. Ignore the optional Python worker checks.
+3. Connect DeskDive to Claude Code with its own HUD hidden (Claude Notch has its own): `claude mcp add --scope user deskdive -- ~/.local/bin/deskdive mcp --headless`. If a `deskdive` MCP entry already exists, keep it and just make sure its args end with `mcp --headless`. Do not touch any other MCP servers or settings.
+4. Build and install the app: `git clone https://github.com/ShreyasK06/ClaudeNotch.git ~/ClaudeNotch` (if that folder already exists, `git pull` in it instead), then `cd ~/ClaudeNotch && INSTALL=1 scripts/build-app.sh`, then `open ~/Applications/ClaudeNotch.app`.
+5. Launch at login: `~/Applications/ClaudeNotch.app/Contents/MacOS/ClaudeNotch --login on`.
+6. Permissions: tell me exactly which macOS permissions to grant (Screen & System Audio Recording and Accessibility, for Claude Notch, and for DeskDive if it asks), open the right System Settings pane, and wait for me to confirm.
+7. Verify and report: `claude mcp list` shows deskdive as Connected, `~/Applications/ClaudeNotch.app/Contents/MacOS/ClaudeNotch --login status` says enabled, and the app is running. Then tell me to press Ctrl+Option+S and try "open Notes".
+````
+
+That's it. When it finishes, press **Ctrl+Option+S**.
+
+## How Claude can do things on your computer, through your Claude Code subscription
+
+```
+You ─▶ Claude Notch ─▶ claude -p ─▶ DeskDive ─▶ your screen, mouse and keyboard
+        (this app)     (your Claude    (MCP tool:
+                        Code login)     eyes + hands)
+```
+
+- **Your Claude Code subscription is the brain.** Claude Notch runs the `claude` command in headless mode (`claude -p`), which uses whatever account Claude Code is signed in with (run `claude` and `/login` once). There is no API key to create and no separate bill; the work counts against your Claude plan's usage limits like any other Claude Code use.
+- **DeskDive is the eyes and hands.** [DeskDive](https://github.com/lymvista/DeskDive) is a small command-line tool that Claude Code talks to through MCP. It lets Claude take screenshots, move the mouse, click, type, scroll, switch windows and launch apps. In MCP mode Claude itself does all the reasoning, so DeskDive needs no model API keys.
+- **Claude Notch is the front door.** It starts Claude with *only* DeskDive's tools, shows what it is doing in the notch, tells you when it needs you, and keeps the conversation so you can follow up.
+
+So the answer to "can it do anything on my computer?" is: **anything you could do yourself with a mouse and keyboard in the apps you already have**. Open apps, click through websites in your own browser, fill in forms, move files in Finder, copy between apps, change settings, work in apps that have no API or automation support. Because it works through the screen, it can be slower than a script, and it can misread a screen, which is why it reports back instead of assuming.
+
+To make Claude do more, just ask in plain words. To make it better at a repeated job, tell it how in the task ("use my Chrome profile", "the file is in Downloads").
+
 ## Requirements
 - macOS 14 or newer (built for notched MacBooks; works without a notch too)
-- [Claude Code](https://claude.com/claude-code) installed and signed in (`claude` on your PATH, e.g. `/opt/homebrew/bin/claude`)
-- **DeskDive** installed and added to Claude Code as an MCP server named `deskdive`. Claude Notch only allows `mcp__deskdive__*` tools, so without it Claude can't touch your screen.
-- Swift toolchain (Xcode Command Line Tools is enough) to build
+- [Claude Code](https://claude.com/claude-code) installed and signed in with a Claude subscription (`claude` on your PATH, e.g. `/opt/homebrew/bin/claude`)
+- [DeskDive](https://github.com/lymvista/DeskDive) installed and added to Claude Code as an MCP server named `deskdive`. Claude Notch only allows `mcp__deskdive__*` tools, so without it Claude can't touch your screen.
+- Swift toolchain to build (the Xcode Command Line Tools are enough)
 
-## Install
+## Manual install
+If you would rather not use the prompt above:
 ```sh
+# 1. DeskDive
+curl -fsSL https://raw.githubusercontent.com/lymvista/DeskDive/main/scripts/install.sh | sh
+~/.local/bin/deskdive doctor --json
+claude mcp add --scope user deskdive -- ~/.local/bin/deskdive mcp --headless
+
+# 2. Claude Notch
 git clone https://github.com/ShreyasK06/ClaudeNotch.git && cd ClaudeNotch
-INSTALL=1 scripts/build-app.sh      # builds and copies to ~/Applications/ClaudeNotch.app
+INSTALL=1 scripts/build-app.sh          # builds and copies to ~/Applications/ClaudeNotch.app
 open ~/Applications/ClaudeNotch.app
+~/Applications/ClaudeNotch.app/Contents/MacOS/ClaudeNotch --login on   # optional: launch at login
 ```
-The app is ad-hoc signed. It needs no Accessibility permission for its hotkeys; DeskDive has its own permission needs (Accessibility, Screen Recording).
+(DeskDive v0.4+ also has `deskdive connect claude-code`; `claude mcp add` works with every version.)
+
+### macOS permissions
+Claude controls the screen through DeskDive, so macOS will ask for **Screen & System Audio Recording** and **Accessibility**. Grant them to Claude Notch (the app that starts everything), and to DeskDive or your terminal if asked. If a task fails with a screen-capture error, a permission has lapsed: re-enable it in System Settings > Privacy & Security, then quit and reopen Claude Notch. The hotkeys themselves need no permission.
+
+The app is ad-hoc signed, so macOS may ask you to approve it the first time you open it.
 
 ## Use
 | | |
@@ -39,8 +86,12 @@ Toggle it from the menu-bar icon, or `ClaudeNotch --login on|off|status` (run th
 ### Scripting
 `claudenotch://ask?text=...&continue=1` and `claudenotch://chat`.
 
-## Safety
-Claude gets only DeskDive tools: no shell, no file edits. DeskDive keeps its own confirmation for destructive actions; leave that on. The app strips `CLAUDE_CODE_*` variables before starting `claude`, so launching it from inside another Claude Code session doesn't change Claude's behaviour.
+## Safety and privacy
+- Claude gets only DeskDive tools: no shell, no file edits. DeskDive keeps its own confirmation for destructive actions; leave that on.
+- **Claude sees your screen.** Screenshots DeskDive takes are sent to Claude as part of the conversation, like anything else you give Claude Code. Don't run tasks while sensitive things (passwords, private messages) are on screen, and don't ask it to type secrets for you.
+- The Mac must be awake and unlocked; a sleeping or locked display makes DeskDive fail.
+- Mis-heard dictation can start a wrong task. You can always press **Stop**.
+- The app strips `CLAUDE_CODE_*` variables before starting `claude`, so launching it from inside another Claude Code session doesn't change Claude's behaviour.
 
 ## Develop
 ```sh
