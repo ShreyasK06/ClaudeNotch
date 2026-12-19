@@ -92,4 +92,14 @@ function parseLine(line) {
   return null;
 }
 
-module.exports = { SYSTEM_PROMPT, DEFAULT_CONTROL, buildArgs, splitStatus, describe, parseLine };
+/** Turn a cryptic control-server failure into an actionable message. Returns null when it is not one. */
+function friendlyError(text, control = DEFAULT_CONTROL) {
+  if (/failed to connect|connection closed|mcp server.*(fail|error)|spawn .* enoent/i.test(text || '')) {
+    return `Claude could not start the desktop-control tool ("${control.name}"), so it can't see or control your PC yet.\n\n` +
+      `Most often \`${control.command}\` is not installed or not on PATH for this app. Install uv with ` +
+      '`winget install --source winget astral-sh.uv`, sign out and in (or restart Claude Notch) so it picks up the new PATH, then try again.';
+  }
+  return null;
+}
+
+module.exports = { friendlyError, SYSTEM_PROMPT, DEFAULT_CONTROL, buildArgs, splitStatus, describe, parseLine };

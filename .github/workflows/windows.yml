@@ -1,10 +1,13 @@
 name: Windows app
 on:
   push:
+    tags: ['win-v*']
     paths: ['windows/**', '.github/workflows/windows.yml']
   pull_request:
     paths: ['windows/**']
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -23,3 +26,8 @@ jobs:
         with:
           name: Claude-Notch-Windows-Setup
           path: windows/dist/*.exe
+      - name: Publish a release for win-v* tags
+        if: startsWith(github.ref, 'refs/tags/win-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/*.exe --title "Claude Notch for Windows ${{ github.ref_name }}" --notes "Early preview. Installer for Windows 10/11 (x64). Needs Claude Code signed in and uv installed; see the README."

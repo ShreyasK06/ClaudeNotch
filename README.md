@@ -123,6 +123,10 @@ A separate Windows app lives in [`windows/`](windows/). It is an Electron app wi
 
 Status: the shared logic and UI are tested, and the full flow was run on a Mac against DeskDive. It has **not** yet been run on Windows. Build an installer with `cd windows && npm install && npm run dist`, or take it from the "Windows app" GitHub Action. Needs Claude Code signed in, and `uv` installed for the default control server (`winget install --source winget astral-sh.uv`; the plain `winget install astral-sh.uv` can fail with a Microsoft Store certificate error). To use a different control server, edit the settings file from the tray menu.
 
+**Windows troubleshooting**
+- *"Electron failed to install correctly" on `npm start`:* on some PCs Electron's download unpacks silently to an almost empty folder. Skip building from source and use the installer from the "Windows app" GitHub Action (or a Release, when one is published) instead. Workaround if you must build: extract the cached Electron zip (`%LOCALAPPDATA%\electron\Cache`) into `node_modules\electron\dist` and create `node_modules\electron\path.txt` containing `electron.exe`.
+- *"could not start the desktop-control tool":* `uv` is missing or the app was started before it was installed. Install it with `winget install --source winget astral-sh.uv`, then restart Claude Notch.
+
 ## Speed
 Claude is started with only DeskDive loaded (`--strict-mcp-config`, no slash commands, project settings only). Startup drops from about 4s to about 1.5s. If DeskDive isn't found in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, it falls back to the normal setup.
 

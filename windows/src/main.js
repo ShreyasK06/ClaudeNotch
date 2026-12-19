@@ -4,7 +4,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { buildArgs, parseLine, DEFAULT_CONTROL } = require('./core');
+const { buildArgs, parseLine, friendlyError, DEFAULT_CONTROL } = require('./core');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -44,6 +44,8 @@ function broadcast() {
 }
 function setIsland(mode) {
   state.island = mode; clearTimeout(hideTimer);
+  // While Claude works, the island must never hold keyboard focus (it would steal Claude's keystrokes).
+  if (island && !island.isDestroyed()) { island.setFocusable(mode !== 'running' && mode !== 'done'); if (mode === 'running') island.blur(); }
   if (mode === 'done') hideTimer = setTimeout(() => { if (state.island === 'done') setIsland('hidden'); }, 8000);
   placeIsland(); broadcast();
 }
@@ -64,6 +66,25 @@ function resolveClaude() {
   return null;
 }
 
+/** GUI apps often start with a shorter PATH than a terminal (new installs are missed). Add the usual tool folders. */
+function extraDirs() {
+  const home = os.homedir(), local = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+  return [path.join(home, '.local', 'bin'), path.join(home, '.cargo', 'bin'), path.join(local, 'Microsoft', 'WinGet', 'Links'),
+    path.join(local, 'Programs', 'uv'), '/opt/homebrew/bin', '/usr/local/bin'];
+}
+function pathKey(env) { return Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH'; }
+function withExtendedPath(env) {
+  const k = pathKey(env), sep = process.platform === 'win32' ? ';' : ':';
+  const have = (env[k] || '').split(sep);
+  env[k] = [...have, ...extraDirs().filter((d) => !have.includes(d))].filter(Boolean).join(sep);
+  return env;
+}
+function onPath(cmd, env) {
+  if (path.isAbsolute(cmd)) return fs.existsSync(cmd);
+  const exts = process.platform === 'win32' ? ['', '.exe', '.cmd', '.bat'] : [''];
+  return (env[pathKey(env)] || '').split(process.platform === 'win32' ? ';' : ':').some((d) => d && exts.some((e) => fs.existsSync(path.join(d, cmd + e))));
+}
+
 function addAssistant(text, outcome) { state.messages.push({ role: 'assistant', text, outcome, at: Date.now() }); }
 
 function send(text, continuing = true) {
@@ -76,9 +97,16 @@ function send(text, continuing = true) {
     addAssistant("I can't find Claude Code. Install it from https://claude.com/claude-code, sign in once, then try again.", 'incomplete');
     state.canContinue = !!state.sessionId; save(); setIsland('attention'); return;
   }
+  const env = withExtendedPath({ ...process.env, ...claude.env });
+  const control = loadControl();
+  if (!onPath(control.command, env)) {
+    addAssistant(friendlyError('failed to connect', control), 'incomplete');
+    state.canContinue = !!state.sessionId; save(); setIsland('attention'); return;
+  }
+  // Get out of the way: a focused chat or island window would swallow the first keys Claude sends to your app.
+  if (chat && !chat.isDestroyed() && chat.isFocused()) chat.minimize();
   state.running = true; state.step = 'Starting…'; save(); setIsland('running');
   const gen = ++generation;
-  const env = { ...process.env, ...claude.env };
   for (const k of Object.keys(env)) if (k.startsWith('CLAUDE_CODE_') || ['CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT'].includes(k)) delete env[k];
   let buf = '', finished = false;
   const finish = (text, outcome, sessionId) => {
@@ -86,14 +114,15 @@ function send(text, continuing = true) {
     finished = true; child = null; state.running = false; state.step = '';
     if (sessionId) state.sessionId = sessionId;
     state.canContinue = !!state.sessionId;
-    addAssistant(text || 'Claude finished without an answer.', text ? outcome : 'incomplete');
+    const friendly = outcome !== 'done' ? friendlyError(text, control) : null;
+    addAssistant(friendly || text || 'Claude finished without an answer.', text ? outcome : 'incomplete');
     save();
     const mode = text && outcome === 'done' ? 'done' : 'attention';
     setIsland(mode);
     if (mode === 'attention' && Notification.isSupported()) new Notification({ title: outcome === 'needs_input' ? 'Claude needs you' : 'Claude did not finish', body: (text || '').slice(0, 140) }).show();
   };
   try {
-    child = spawn(claude.cmd, [...claude.prefix, ...buildArgs({ task, sessionId: state.sessionId, control: loadControl() })],
+    child = spawn(claude.cmd, [...claude.prefix, ...buildArgs({ task, sessionId: state.sessionId, control })],
       { env, cwd: os.homedir(), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
   } catch (e) { return finish(`Could not start Claude: ${e.message}`, 'incomplete'); }
   child.on('error', (e) => finish(`Could not start Claude: ${e.message}`, 'incomplete'));

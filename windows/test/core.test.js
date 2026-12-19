@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildArgs, splitStatus, describe, parseLine, DEFAULT_CONTROL } = require('../src/core');
+const { buildArgs, splitStatus, describe, parseLine, friendlyError, DEFAULT_CONTROL } = require('../src/core');
 
 test('status line decides the outcome', () => {
   assert.deepEqual(splitStatus('STATUS: DONE\n\nOpened it.'), ['done', 'Opened it.']);
@@ -48,4 +48,10 @@ test('arguments only allow the control server and block shell tools', () => {
 test('follow-ups resume the same session', () => {
   const a = buildArgs({ task: 'blue', sessionId: 'abc' });
   assert.equal(a[a.indexOf('--resume') + 1], 'abc');
+});
+
+test('control server failures get an actionable message', () => {
+  assert.match(friendlyError('MCP server "windows-mcp" failed to connect ("Connection closed")'), /winget install --source winget astral-sh\.uv/);
+  assert.equal(friendlyError('STATUS: DONE'), null);
+  assert.equal(friendlyError(''), null);
 });
