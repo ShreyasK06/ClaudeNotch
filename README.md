@@ -60,6 +60,9 @@ open ~/Applications/ClaudeNotch.app
 ```
 (DeskDive v0.4+ also has `deskdive connect claude-code`; `claude mcp add` works with every version.)
 
+### Dictation (Wispr Flow, macOS Dictation)
+When the island opens for typing it becomes the frontmost app, so dictation tools type into its box, and it hands focus back to your previous app when it closes. It also has a standard Edit menu, because Wispr Flow inserts text by pasting with Cmd+V and a menu-bar-only app otherwise ignores that shortcut.
+
 ### macOS permissions
 **What the app does if a permission is missing:** it checks both permissions before every task. If one is missing it does not start the task: it tells you, opens the setup (and the exact System Settings pane), keeps your task, and starts it by itself the moment you grant the permission. If macOS says a permission is on but screen capture still fails (a stale entry), the chat window shows a **Repair permissions** button that forgets the stale entry, restarts the app and asks again once.
  (one time)
@@ -114,6 +117,9 @@ Layout: `Sources/ClaudeNotchCore` (stream parsing, the `claude` command line, te
 
 ## History
 This repo started as `claude-hotkey`, a Hammerspoon script. The native app replaced it. The last Hammerspoon version is tagged [`hammerspoon-final`](../../tree/hammerspoon-final).
+
+## Speed
+Claude is started with only DeskDive loaded (`--strict-mcp-config`, no slash commands, project settings only). Startup drops from about 4s to about 1.5s. If DeskDive isn't found in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, it falls back to the normal setup.
 
 ## License
 MIT

@@ -318,6 +318,7 @@ final class IslandController {
     private var current: IslandMode = .hidden
     private var sizeWork: DispatchWorkItem?
     private var hideTimer: Timer?
+    private var previousApp: NSRunningApplication?
     private var hovering = false
     private var bag = Set<AnyCancellable>()
     var openChat: () -> Void = {}
@@ -363,6 +364,17 @@ final class IslandController {
         current = mode
         sizeWork?.cancel()
         hideTimer?.invalidate()
+
+        // Typing box: become the real frontmost app so dictation tools (Wispr Flow, macOS Dictation) and paste
+        // go into it instead of the app behind. Remember who had focus and hand it back when the box goes away.
+        if mode == .input, previous != .input {
+            let front = NSWorkspace.shared.frontmostApplication
+            if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
+            NSApp.activate(ignoringOtherApps: true)
+        } else if previous == .input, mode != .input {
+            if NSApp.isActive { previousApp?.activate() }
+            previousApp = nil
+        }
 
         if mode == .hidden {
             // Let the island collapse into the notch, then take the window away.

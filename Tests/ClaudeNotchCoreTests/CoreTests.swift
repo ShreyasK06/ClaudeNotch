@@ -63,4 +63,11 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         #expect(!PermissionHints.looksLikePermissionError("Chrome is open on your main display."))
         #expect(!PermissionHints.looksLikePermissionError("Which Google account should I use: personal or school?"))
     }
+
+    @Test func fastLaunchLoadsOnlyDeskDive() {
+        let fast = ClaudeCommand.arguments(task: "x", sessionID: nil, deskdivePath: "/bin/deskdive")
+        #expect(fast.contains("--strict-mcp-config"))
+        #expect(fast.contains { $0.contains("\"deskdive\"") && $0.contains("/bin/deskdive") })
+        #expect(!ClaudeCommand.arguments(task: "x", sessionID: nil).contains("--strict-mcp-config"))
+    }
 }

@@ -156,12 +156,18 @@ final class Agent: ObservableObject {
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? candidates[0]
     }
 
+    static var deskdivePath: String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return [home + "/.local/bin/deskdive", "/opt/homebrew/bin/deskdive", "/usr/local/bin/deskdive"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
     private func launch(task: String) {
         generation += 1
         let gen = generation
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Agent.claudePath)
-        p.arguments = ClaudeCommand.arguments(task: task, sessionID: sessionID)
+        p.arguments = ClaudeCommand.arguments(task: task, sessionID: sessionID, deskdivePath: Agent.deskdivePath)
         var env = ProcessInfo.processInfo.environment
         // If this app was started from inside another Claude Code session, do not let the child inherit its identity.
         for key in env.keys where key.hasPrefix("CLAUDE_CODE_") || key == "CLAUDECODE" || key == "CLAUDE_PID" || key == "CLAUDE_EFFORT" {

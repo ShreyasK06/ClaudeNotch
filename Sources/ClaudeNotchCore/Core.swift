@@ -108,12 +108,20 @@ public enum ClaudeCommand {
         + "'STATUS: INCOMPLETE' if you could not finish for any other reason: say what is done, what is not, and why."
 
     /// Arguments after the claude executable. Only DeskDive tools are allowed (no shell, no file edits).
-    public static func arguments(task: String, sessionID: String?) -> [String] {
+    /// With `deskdivePath`, Claude starts with only DeskDive loaded (no other MCP servers, plugins or slash
+    /// commands). That cuts startup from about 4s to about 1.5s. Without it, the default setup is used.
+    public static func arguments(task: String, sessionID: String?, deskdivePath: String? = nil) -> [String] {
         var args = [
             "-p", "--output-format", "stream-json", "--verbose",
             "--allowedTools=mcp__deskdive__*",
             "--append-system-prompt", systemPrompt,
         ]
+        if let path = deskdivePath, !path.isEmpty {
+            let config: [String: Any] = ["mcpServers": ["deskdive": ["type": "stdio", "command": path, "args": ["mcp", "--headless"], "env": [String: String]()]]]
+            if let data = try? JSONSerialization.data(withJSONObject: config, options: [.withoutEscapingSlashes]), let json = String(data: data, encoding: .utf8) {
+                args += ["--strict-mcp-config", "--mcp-config", json, "--disable-slash-commands", "--setting-sources", "project"]
+            }
+        }
         if let sid = sessionID, !sid.isEmpty { args += ["--resume", sid] }
         args += ["--", task]
         return args
