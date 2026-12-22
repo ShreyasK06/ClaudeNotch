@@ -52,8 +52,11 @@ final class Agent: ObservableObject {
     private var stopped = false
     private var gotResult = false
     private let storeURL: URL?
-    /// A task waiting for permissions; it starts by itself once both are granted.
+    /// A screen task that failed for lack of permissions; it re-runs by itself once both are granted.
     private var pending: (text: String, continuing: Bool)?
+    /// Did this run use DeskDive? Only then can a macOS screen permission be the reason it failed.
+    private var ranDesktop = false
+    private var lastTask = ""
     /// Opens the chat window with the permissions card and asks macOS for whatever is missing.
     var onNeedsPermission: () -> Void = {}
 
@@ -92,23 +95,6 @@ final class Agent: ObservableObject {
     func send(_ text: String, continuing: Bool) {
         let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !task.isEmpty, !isRunning else { return }
-        // Claude can only see and control the Mac if macOS has granted this app both permissions. Check first,
-        // so a missing permission is explained here instead of failing deep inside DeskDive.
-        let perm = PermissionModel.shared
-        perm.refresh()
-        if !perm.allGranted {
-            pending = (task, continuing)
-            if !continuing || sessionID == nil { sessionID = nil; messages = [] }
-            messages.append(ChatMessage(role: .user, text: task))
-            messages.append(ChatMessage(role: .assistant,
-                text: "I can't see or control your screen yet. Claude Notch needs Screen Recording and Accessibility permission, once. I've opened the setup: turn both on and I'll start your task automatically.",
-                outcome: .needsInput))
-            phase = .attention(.needsInput)
-            island = .attention
-            save()
-            onNeedsPermission()
-            return
-        }
         pending = nil
         if !continuing || sessionID == nil {
             sessionID = nil
@@ -120,6 +106,8 @@ final class Agent: ObservableObject {
         island = .running
         gotResult = false
         stopped = false
+        ranDesktop = false
+        lastTask = task
         launch(task: task)
         save()
     }
@@ -175,7 +163,7 @@ final class Agent: ObservableObject {
         }
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
         p.environment = env
-        p.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        p.currentDirectoryURL = ClaudeCommand.workingDirectory(home: FileManager.default.homeDirectoryForCurrentUser)
         p.standardInput = FileHandle.nullDevice // otherwise claude waits for stdin
         p.standardError = FileHandle.nullDevice
         let out = Pipe()
@@ -204,7 +192,9 @@ final class Agent: ObservableObject {
     }
 
     private func handle(line: String, gen: Int) {
-        guard gen == generation, let event = StreamParser.parse(line) else { return }
+        guard gen == generation else { return }
+        if !ranDesktop, StreamParser.usesDesktop(line: line) { ranDesktop = true }
+        guard let event = StreamParser.parse(line) else { return }
         switch event {
         case .step(let s):
             steps.append(s)
@@ -232,11 +222,16 @@ final class Agent: ObservableObject {
         var text = text
         if outcome == .done {
             PermissionModel.shared.captureFailed = false
-        } else if PermissionHints.looksLikePermissionError(text) {
+        } else if ranDesktop, PermissionHints.looksLikePermissionError(text) {
             // DeskDive could not capture the screen: say so plainly and offer the one-click repair.
-            text += "\n\nThis looks like a macOS permission problem. Open the chat window and press Repair permissions."
             PermissionModel.shared.refresh()
-            if PermissionModel.shared.allGranted { PermissionModel.shared.captureFailed = true }
+            if PermissionModel.shared.allGranted {
+                PermissionModel.shared.captureFailed = true
+                text += "\n\nThis looks like a macOS permission problem. Open the chat window and press Repair permissions."
+            } else {
+                pending = (lastTask, true)
+                text += "\n\nClaude Notch needs Screen Recording and Accessibility permission, once. I've opened the setup: turn both on and I'll retry this task automatically."
+            }
             onNeedsPermission()
         }
         messages.append(ChatMessage(role: .assistant, text: text, outcome: outcome))
@@ -260,18 +255,23 @@ final class Agent: ObservableObject {
         return dir.appendingPathComponent("conversation.json")
     }
 
-    private struct Saved: Codable { var sessionID: String?; var messages: [ChatMessage] }
+    private struct Saved: Codable { var sessionID: String?; var messages: [ChatMessage]; var cwd: String? }
+
+    private static var currentCwd: String {
+        ClaudeCommand.workingDirectory(home: FileManager.default.homeDirectoryForCurrentUser).path
+    }
 
     private func save() {
         guard let url = storeURL else { return }
-        let saved = Saved(sessionID: sessionID, messages: messages)
+        let saved = Saved(sessionID: sessionID, messages: messages, cwd: Agent.currentCwd)
         if let data = try? JSONEncoder().encode(saved) { try? data.write(to: url, options: .atomic) }
     }
 
     private func load() {
         guard let url = storeURL, let data = try? Data(contentsOf: url),
               let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
-        sessionID = saved.sessionID
+        // Sessions live per working directory: one saved from another directory cannot be resumed.
+        sessionID = ClaudeCommand.sessionStillValid(savedCwd: saved.cwd, currentCwd: Agent.currentCwd) ? saved.sessionID : nil
         messages = saved.messages
         if let last = messages.last(where: { $0.role == .assistant }), let o = last.outcome {
             phase = o == .done ? .done : .attention(o)

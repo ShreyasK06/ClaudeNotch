@@ -63,7 +63,7 @@ To make Claude do more, just ask in plain words. To make it better at a repeated
 ## Requirements
 - macOS 14 or newer (built for notched MacBooks; works without a notch too)
 - [Claude Code](https://claude.com/claude-code) installed and signed in with a Claude subscription (`claude` on your PATH, e.g. `/opt/homebrew/bin/claude`)
-- [DeskDive](https://github.com/lymvista/DeskDive) installed and added to Claude Code as an MCP server named `deskdive`. Claude Notch only allows `mcp__deskdive__*` tools, so without it Claude can't touch your screen.
+- [DeskDive](https://github.com/lymvista/DeskDive) installed and added to Claude Code as an MCP server named `deskdive`. Claude Notch runs Claude with full permissions (no tool prompts). DeskDive is only needed for tasks that use your screen; without it, Claude can still code and use files.
 - Swift toolchain to build (the Xcode Command Line Tools are enough)
 
 ## Manual install
