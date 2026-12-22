@@ -139,4 +139,15 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         let i = plain.firstIndex(of: "--setting-sources")
         #expect(i != nil && plain[i! + 1] == "project")
     }
+
+    @Test func usesDesktopOnlyForDeskDiveTools() {
+        let desk = #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__deskdive__desktop_observe","input":{}}]}}"#
+        let bash = #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}"#
+        let text = #"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}"#
+        #expect(StreamParser.usesDesktop(line: desk))
+        #expect(!StreamParser.usesDesktop(line: bash))
+        #expect(!StreamParser.usesDesktop(line: text))
+        #expect(!StreamParser.usesDesktop(line: "not json"))
+        #expect(!StreamParser.usesDesktop(line: ""))
+    }
 }

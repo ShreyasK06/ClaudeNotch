@@ -82,6 +82,16 @@ public enum StreamParser {
         }
     }
 
+    /// Does this stream line call a DeskDive (screen control) tool? Only those runs need macOS screen permissions.
+    public static func usesDesktop(line: String) -> Bool {
+        guard let data = line.data(using: .utf8),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              obj["type"] as? String == "assistant",
+              let msg = obj["message"] as? [String: Any],
+              let content = msg["content"] as? [[String: Any]] else { return false }
+        return content.contains { $0["type"] as? String == "tool_use" && ($0["name"] as? String)?.hasPrefix("mcp__deskdive__") == true }
+    }
+
     /// One line of `claude -p --output-format stream-json`. Nil when it is not worth showing.
     public static func parse(_ line: String) -> StreamEvent? {
         guard let data = line.data(using: .utf8),
