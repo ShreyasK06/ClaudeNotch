@@ -69,10 +69,12 @@ public enum StreamParser {
         case "Agent", "Task":
             if let d = input?["description"] as? String, !d.isEmpty { return "Delegating: " + d }
             return "Delegating"
-        case "TodoWrite": return "Planning"
+        case "TodoWrite", "TaskCreate", "TaskUpdate": return "Planning"
         case "Bash": return "Running a command"
-        case "Write", "Edit":
-            if let path = input?["file_path"] as? String, !path.isEmpty {
+        case "Write", "Edit", "MultiEdit", "NotebookEdit":
+            let key = name == "NotebookEdit" ? "notebook_path" : "file_path"
+            if let path = (input?[key] as? String).flatMap({ $0.isEmpty ? nil : $0 })
+                ?? (input?["file_path"] as? String), !path.isEmpty {
                 return "Editing " + (path as NSString).lastPathComponent
             }
             return "Editing a file"
@@ -109,26 +111,33 @@ public enum StreamParser {
 
 public enum ClaudeCommand {
     public static let systemPrompt =
-        "You are controlling the user's Mac through DeskDive. "
+        "You run tasks on the user's Mac: code and files through your tools, apps through DeskDive. "
         + "If a DeskDive call fails because the session is paused, call session_resume and retry. "
         + "Keep the final answer short. "
         + "Work autonomously: plan briefly before acting, and delegate independent pieces of work to subagents. "
-        + "Never ask for permission. Ask the user only for genuine design decisions or missing information "
-        + "(answer with STATUS: NEEDS_INPUT and the specific question). "
+        + "Never ask for permission. "
         + "Create new projects in ~/Projects/<short-name>. "
-        + "Verify your work before reporting STATUS: DONE. "
         + "Your final message MUST begin with exactly one status line, then the answer. "
-        + "'STATUS: DONE' only if you verified the task is fully complete on screen. "
-        + "'STATUS: NEEDS_INPUT' if you need a decision, login, permission or any answer from the user: "
+        + "'STATUS: DONE' only if you verified the result (tests or a run for code; on screen for desktop tasks). "
+        + "'STATUS: NEEDS_INPUT' only for a genuine design decision, a login, or information only the user has "
+        + "(never permission or routine implementation choices): "
         + "ask the specific question right after the line, and never guess past a blocker. "
         + "If your message asks the user anything or waits on them, it is NEEDS_INPUT, never DONE. "
         + "'STATUS: INCOMPLETE' if you could not finish for any other reason: say what is done, what is not, and why."
 
-    /// The directory Claude runs in: `home/Projects`, created if missing.
+    /// The directory Claude runs in: `home/Projects`, created if missing. Falls back to `home` if that is impossible.
     public static func workingDirectory(home: URL) -> URL {
         let dir = home.appendingPathComponent("Projects", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch { return home }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else { return home }
         return dir
+    }
+
+    /// Claude Code stores sessions per working directory, so a saved session can only be resumed from the same one.
+    public static func sessionStillValid(savedCwd: String?, currentCwd: String) -> Bool {
+        guard let saved = savedCwd else { return false }
+        return saved == currentCwd
     }
 
     /// Arguments after the claude executable. All permission prompts are bypassed (autonomous mode).
@@ -140,10 +149,12 @@ public enum ClaudeCommand {
             "--dangerously-skip-permissions",
             "--append-system-prompt", systemPrompt,
         ]
+        // Project settings only: user hooks must not block headless runs.
+        args += ["--setting-sources", "project"]
         if let path = deskdivePath, !path.isEmpty {
             let config: [String: Any] = ["mcpServers": ["deskdive": ["type": "stdio", "command": path, "args": ["mcp", "--headless"], "env": [String: String]()]]]
             if let data = try? JSONSerialization.data(withJSONObject: config, options: [.withoutEscapingSlashes]), let json = String(data: data, encoding: .utf8) {
-                args += ["--strict-mcp-config", "--mcp-config", json, "--disable-slash-commands", "--setting-sources", "project"]
+                args += ["--strict-mcp-config", "--mcp-config", json, "--disable-slash-commands"]
             }
         }
         if let sid = sessionID, !sid.isEmpty { args += ["--resume", sid] }

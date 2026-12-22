@@ -73,7 +73,9 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
 
     @Test func promptPlansDelegatesAndAllowsQuestions() {
         let p = ClaudeCommand.systemPrompt
-        #expect(p.contains("plan"))
+        #expect(p.contains("plan briefly"))
+        #expect(!p.contains("complete on screen"))
+        #expect(p.contains("DeskDive"))
         #expect(p.contains("subagent"))
         #expect(p.contains("~/Projects"))
         #expect(p.contains("NEEDS_INPUT"))
@@ -88,6 +90,29 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         var isDir: ObjCBool = false
         #expect(FileManager.default.fileExists(atPath: d.path, isDirectory: &isDir) && isDir.boolValue)
         #expect(ClaudeCommand.workingDirectory(home: home) == d)
+    }
+
+    @Test func workingDirectoryFallsBackToHomeWhenProjectsIsAFile() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("home-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try Data().write(to: home.appendingPathComponent("Projects"))
+        #expect(ClaudeCommand.workingDirectory(home: home) == home)
+    }
+
+    @Test func sessionValidityDependsOnWorkingDirectory() {
+        #expect(!ClaudeCommand.sessionStillValid(savedCwd: nil, currentCwd: "/a"))
+        #expect(!ClaudeCommand.sessionStillValid(savedCwd: "/b", currentCwd: "/a"))
+        #expect(ClaudeCommand.sessionStillValid(savedCwd: "/a", currentCwd: "/a"))
+    }
+
+    @Test func moreToolsAreDescribed() {
+        #expect(StreamParser.describe(tool: "TaskCreate", input: nil) == "Planning")
+        #expect(StreamParser.describe(tool: "TaskUpdate", input: nil) == "Planning")
+        #expect(StreamParser.describe(tool: "MultiEdit", input: ["file_path": "/a/x.swift"]) == "Editing x.swift")
+        #expect(StreamParser.describe(tool: "NotebookEdit", input: ["notebook_path": "/a/n.ipynb"]) == "Editing n.ipynb")
+        #expect(StreamParser.describe(tool: "NotebookEdit", input: ["file_path": "/a/m.ipynb"]) == "Editing m.ipynb")
+        #expect(StreamParser.describe(tool: "NotebookEdit", input: nil) == "Editing a file")
     }
 
     @Test func resumeStillWorksWithBypass() {
@@ -110,5 +135,8 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         #expect(fast.contains("--strict-mcp-config"))
         #expect(fast.contains { $0.contains("\"deskdive\"") && $0.contains("/bin/deskdive") })
         #expect(!ClaudeCommand.arguments(task: "x", sessionID: nil).contains("--strict-mcp-config"))
+        let plain = ClaudeCommand.arguments(task: "x", sessionID: nil)
+        let i = plain.firstIndex(of: "--setting-sources")
+        #expect(i != nil && plain[i! + 1] == "project")
     }
 }

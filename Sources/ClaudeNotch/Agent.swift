@@ -260,18 +260,23 @@ final class Agent: ObservableObject {
         return dir.appendingPathComponent("conversation.json")
     }
 
-    private struct Saved: Codable { var sessionID: String?; var messages: [ChatMessage] }
+    private struct Saved: Codable { var sessionID: String?; var messages: [ChatMessage]; var cwd: String? }
+
+    private static var currentCwd: String {
+        ClaudeCommand.workingDirectory(home: FileManager.default.homeDirectoryForCurrentUser).path
+    }
 
     private func save() {
         guard let url = storeURL else { return }
-        let saved = Saved(sessionID: sessionID, messages: messages)
+        let saved = Saved(sessionID: sessionID, messages: messages, cwd: Agent.currentCwd)
         if let data = try? JSONEncoder().encode(saved) { try? data.write(to: url, options: .atomic) }
     }
 
     private func load() {
         guard let url = storeURL, let data = try? Data(contentsOf: url),
               let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
-        sessionID = saved.sessionID
+        // Sessions live per working directory: one saved from another directory cannot be resumed.
+        sessionID = ClaudeCommand.sessionStillValid(savedCwd: saved.cwd, currentCwd: Agent.currentCwd) ? saved.sessionID : nil
         messages = saved.messages
         if let last = messages.last(where: { $0.role == .assistant }), let o = last.outcome {
             phase = o == .done ? .done : .attention(o)
