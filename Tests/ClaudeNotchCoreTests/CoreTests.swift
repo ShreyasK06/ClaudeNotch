@@ -79,6 +79,8 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         #expect(p.contains("subagent"))
         #expect(p.contains("~/Projects"))
         #expect(p.contains("NEEDS_INPUT"))
+        #expect(p.contains("test it yourself"))
+        #expect(p.contains("headless Chrome"))
     }
 
     @Test func workingDirectoryCreatesProjects() throws {
