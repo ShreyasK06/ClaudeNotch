@@ -65,7 +65,19 @@ public enum StreamParser {
             return "Working…"
         }
         if tool.hasPrefix("desktop_") || tool.hasPrefix("overlay_") { return "Working…" }
-        return nil
+        switch name {
+        case "Agent", "Task":
+            if let d = input?["description"] as? String, !d.isEmpty { return "Delegating: " + d }
+            return "Delegating"
+        case "TodoWrite": return "Planning"
+        case "Bash": return "Running a command"
+        case "Write", "Edit":
+            if let path = input?["file_path"] as? String, !path.isEmpty {
+                return "Editing " + (path as NSString).lastPathComponent
+            }
+            return "Editing a file"
+        default: return nil
+        }
     }
 
     /// One line of `claude -p --output-format stream-json`. Nil when it is not worth showing.

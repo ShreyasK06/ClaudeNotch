@@ -42,6 +42,20 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         #expect(StreamParser.describe(tool: "mcp__deskdive__desktop_observe", input: nil) == "Looking at the screen")
         #expect(StreamParser.describe(tool: "mcp__deskdive__session_status", input: nil) == nil)
     }
+    @Test func autonomousStepDescriptions() {
+        #expect(StreamParser.describe(tool: "Agent", input: ["description": "Build the API"]) == "Delegating: Build the API")
+        #expect(StreamParser.describe(tool: "Task", input: ["description": "Fix bug"]) == "Delegating: Fix bug")
+        #expect(StreamParser.describe(tool: "Agent", input: nil) == "Delegating")
+        #expect(StreamParser.describe(tool: "TodoWrite", input: nil) == "Planning")
+        #expect(StreamParser.describe(tool: "Bash", input: ["command": "ls"]) == "Running a command")
+        #expect(StreamParser.describe(tool: "Edit", input: ["file_path": "/a/b/main.swift"]) == "Editing main.swift")
+        #expect(StreamParser.describe(tool: "Write", input: ["file_path": "/a/b/index.html"]) == "Editing index.html")
+        #expect(StreamParser.describe(tool: "Write", input: nil) == "Editing a file")
+        #expect(StreamParser.describe(tool: "Edit", input: ["file_path": 5]) == "Editing a file")
+        #expect(StreamParser.describe(tool: "Read", input: ["file_path": "/a"]) == nil)
+        let line = #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"mkdir x"}}]}}"#
+        #expect(StreamParser.parse(line) == .step("Running a command"))
+    }
     @Test func argumentsKeepTaskIntactAndResume() {
         let task = "say \"hi\" $HOME `ls`\nline2 -x"
         let a = ClaudeCommand.arguments(task: task, sessionID: nil)

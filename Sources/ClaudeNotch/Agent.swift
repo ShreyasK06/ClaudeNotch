@@ -175,7 +175,7 @@ final class Agent: ObservableObject {
         }
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
         p.environment = env
-        p.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        p.currentDirectoryURL = ClaudeCommand.workingDirectory(home: FileManager.default.homeDirectoryForCurrentUser)
         p.standardInput = FileHandle.nullDevice // otherwise claude waits for stdin
         p.standardError = FileHandle.nullDevice
         let out = Pipe()
