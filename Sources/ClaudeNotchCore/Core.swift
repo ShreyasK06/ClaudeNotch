@@ -100,6 +100,11 @@ public enum ClaudeCommand {
         "You are controlling the user's Mac through DeskDive. "
         + "If a DeskDive call fails because the session is paused, call session_resume and retry. "
         + "Keep the final answer short. "
+        + "Work autonomously: plan briefly before acting, and delegate independent pieces of work to subagents. "
+        + "Never ask for permission. Ask the user only for genuine design decisions or missing information "
+        + "(answer with STATUS: NEEDS_INPUT and the specific question). "
+        + "Create new projects in ~/Projects/<short-name>. "
+        + "Verify your work before reporting STATUS: DONE. "
         + "Your final message MUST begin with exactly one status line, then the answer. "
         + "'STATUS: DONE' only if you verified the task is fully complete on screen. "
         + "'STATUS: NEEDS_INPUT' if you need a decision, login, permission or any answer from the user: "
@@ -107,13 +112,20 @@ public enum ClaudeCommand {
         + "If your message asks the user anything or waits on them, it is NEEDS_INPUT, never DONE. "
         + "'STATUS: INCOMPLETE' if you could not finish for any other reason: say what is done, what is not, and why."
 
-    /// Arguments after the claude executable. Only DeskDive tools are allowed (no shell, no file edits).
+    /// The directory Claude runs in: `home/Projects`, created if missing.
+    public static func workingDirectory(home: URL) -> URL {
+        let dir = home.appendingPathComponent("Projects", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Arguments after the claude executable. All permission prompts are bypassed (autonomous mode).
     /// With `deskdivePath`, Claude starts with only DeskDive loaded (no other MCP servers, plugins or slash
     /// commands). That cuts startup from about 4s to about 1.5s. Without it, the default setup is used.
     public static func arguments(task: String, sessionID: String?, deskdivePath: String? = nil) -> [String] {
         var args = [
             "-p", "--output-format", "stream-json", "--verbose",
-            "--allowedTools=mcp__deskdive__*",
+            "--dangerously-skip-permissions",
             "--append-system-prompt", systemPrompt,
         ]
         if let path = deskdivePath, !path.isEmpty {

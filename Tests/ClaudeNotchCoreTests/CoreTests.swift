@@ -48,12 +48,39 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         #expect(a.last == task)
         #expect(a[a.count - 2] == "--")
         #expect(!a.contains("--resume"))
-        #expect(a.contains("--allowedTools=mcp__deskdive__*"))
+        #expect(a.contains("--dangerously-skip-permissions"))
+        #expect(!a.contains { $0.hasPrefix("--allowedTools") })
         let b = ClaudeCommand.arguments(task: "blue", sessionID: "abc")
         let i = b.firstIndex(of: "--resume")!
         #expect(b[i + 1] == "abc")
         #expect(i < b.count - 2)
         #expect(!ClaudeCommand.arguments(task: "x", sessionID: "").contains("--resume"))
+    }
+
+    @Test func promptPlansDelegatesAndAllowsQuestions() {
+        let p = ClaudeCommand.systemPrompt
+        #expect(p.contains("plan"))
+        #expect(p.contains("subagent"))
+        #expect(p.contains("~/Projects"))
+        #expect(p.contains("NEEDS_INPUT"))
+    }
+
+    @Test func workingDirectoryCreatesProjects() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("home-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let d = ClaudeCommand.workingDirectory(home: home)
+        #expect(d == home.appendingPathComponent("Projects"))
+        var isDir: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: d.path, isDirectory: &isDir) && isDir.boolValue)
+        #expect(ClaudeCommand.workingDirectory(home: home) == d)
+    }
+
+    @Test func resumeStillWorksWithBypass() {
+        let a = ClaudeCommand.arguments(task: "x", sessionID: "abc")
+        let i = a.firstIndex(of: "--resume")!
+        #expect(a[i + 1] == "abc")
+        #expect(a.contains("--dangerously-skip-permissions"))
     }
 
     @Test func permissionErrorsAreRecognised() {
