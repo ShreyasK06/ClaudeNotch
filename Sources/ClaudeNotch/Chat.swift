@@ -85,7 +85,7 @@ struct ChatView: View {
     }
     private var statusText: String {
         switch agent.phase {
-        case .idle: return "Ready"
+        case .idle: return agent.isActive ? "Ready" : "Off"
         case .running: return "Working…"
         case .done: return "Done"
         case .attention(let o): return o == .needsInput ? "Needs your input" : "Did not finish"
@@ -172,7 +172,11 @@ struct ChatView: View {
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(Theme.accent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .textSelection(.enabled)
-                time(m.date)
+                if agent.queued.contains(where: { $0.id == m.id }) {
+                    Text("Queued").font(.system(size: 10)).foregroundStyle(.tertiary)
+                } else {
+                    time(m.date)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 50)
         case .assistant:
@@ -236,7 +240,7 @@ struct ChatView: View {
     private var composer: some View {
         VStack(spacing: 6) {
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(agent.canContinue ? "Follow up…" : "Ask Claude to do something…", text: $draft, axis: .vertical)
+                TextField(agent.isRunning ? "Add to the task…" : (agent.canContinue ? "Follow up…" : "Ask Claude to do something…"), text: $draft, axis: .vertical)
                     .textFieldStyle(.plain).font(.system(size: 13.5)).lineLimit(1...6).focused($focused)
                     .onKeyPress(.return, phases: .down) { press in
                         if press.modifiers.contains(.shift) { return .ignored }
@@ -248,13 +252,12 @@ struct ChatView: View {
                         Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
                             .frame(width: 28, height: 28).background(Color(red: 1, green: 0.4, blue: 0.35), in: Circle())
                     }.buttonStyle(.plain)
-                } else {
-                    Button(action: send) {
-                        Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 28, height: 28)
-                            .background(canSend ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.15)), in: Circle())
-                    }.buttonStyle(.plain).disabled(!canSend)
                 }
+                Button(action: send) {
+                    Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(canSend ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.15)), in: Circle())
+                }.buttonStyle(.plain).disabled(!canSend)
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -267,9 +270,11 @@ struct ChatView: View {
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private func send() {
-        guard canSend, !agent.isRunning else { return }
+        guard canSend else { return }
         let t = draft; draft = ""
-        agent.send(t, continuing: true) // the chat window always continues the thread; "New chat" starts fresh
+        // Hand the keyboard back: while this window has it the agent's screen actions wait.
+        Focus.shared.giveBack()
+        agent.send(t)
     }
 }
 
@@ -279,7 +284,8 @@ final class ChatWindowController {
     private let agent: Agent
     init(agent: Agent) { self.agent = agent }
 
-    func show() {
+    /// `focus: false` shows the window without taking the keyboard from the user.
+    func show(focus: Bool = true) {
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 700),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -295,7 +301,15 @@ final class ChatWindowController {
             w.contentView = NSHostingView(rootView: ChatView(agent: agent))
             w.center()
             window = w
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    guard w.isKeyWindow else { return }
+                    // Otherwise AppKit may pass the keyboard to the island and leave the agent held.
+                    DispatchQueue.main.async { Focus.shared.giveBack() }
+                }
+            }
         }
+        guard focus else { window?.orderFrontRegardless(); return }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }

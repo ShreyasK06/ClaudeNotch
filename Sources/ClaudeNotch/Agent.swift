@@ -18,7 +18,31 @@ enum Phase: Equatable {
 
 /// What the island shows. Driven by the agent, rendered by IslandView.
 enum IslandMode: Equatable {
-    case hidden, input, running, attention, done
+    case hidden, ready, running, attention, done
+}
+
+/// The app can die without quitting (a crash, a force quit). The next launch stops the `claude` it left behind.
+enum Orphan {
+    private static var file: URL? { Hold.url?.deletingLastPathComponent().appendingPathComponent("claude.pid") }
+
+    static func record(_ pid: Int32) {
+        guard let file else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? String(pid).write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    static func stop() {
+        guard let file, let text = try? String(contentsOf: file, encoding: .utf8), let pid = Int32(text), pid > 1 else { return }
+        // Process ids get reused: only stop it if it is still one of ours.
+        let ps = Process(), out = Pipe()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-ww", "-p", String(pid), "-o", "command="]
+        ps.standardOutput = out
+        guard (try? ps.run()) != nil else { return }
+        let command = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        if command.contains("--replay-user-messages"), command.contains("ClaudeNotch") { kill(pid, SIGTERM) }
+        try? FileManager.default.removeItem(at: file)
+    }
 }
 
 /// Collects raw process output into complete lines. Output arrives on a background queue.
@@ -43,20 +67,31 @@ final class Agent: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var steps: [String] = []
     @Published var island: IslandMode = .hidden
-    /// Island input continues the current conversation (true) or starts a fresh one (false).
-    @Published var continuing = false
+    /// On from the shortcut until it is pressed again (or ✕, "stop", "close").
+    @Published private(set) var isActive = false
+    /// The island's text box. Dictation watches it to know when the pasted text has landed.
+    @Published var draft = ""
+    /// Shown as the island box's placeholder: "Listening…" and why dictation failed.
+    @Published var voiceNote: String?
+    /// Bumped to put the cursor in the island's box.
+    @Published var focusRequest = 0
+    /// Sent to Claude but not read yet, oldest first.
+    @Published private(set) var queued: [ChatMessage] = []
 
     private(set) var sessionID: String?
     private var process: Process?
+    private var input: FileHandle?
     private var generation = 0
-    private var stopped = false
-    private var gotResult = false
     private let storeURL: URL?
     /// A screen task that failed for lack of permissions; it re-runs by itself once both are granted.
-    private var pending: (text: String, continuing: Bool)?
+    private var pending: String?
     /// Did this run use DeskDive? Only then can a macOS screen permission be the reason it failed.
     private var ranDesktop = false
-    private var lastTask = ""
+    /// Everything sent since the agent was last idle, for the permission retry.
+    private var turnTexts: [String] = []
+    /// This process was started with `--resume`, and whether it ever got going.
+    private var resumed = false
+    private var sawStart = false
     /// Opens the chat window with the permissions card and asks macOS for whatever is missing.
     var onNeedsPermission: () -> Void = {}
 
@@ -64,77 +99,115 @@ final class Agent: ObservableObject {
         self.storeURL = storeURL
         load()
         PermissionModel.shared.onAllGranted = { [weak self] in
-            guard let self, let p = self.pending else { return }
+            guard let self, let task = self.pending else { return }
             self.pending = nil
-            self.send(p.text, continuing: p.continuing)
+            self.send(task)
         }
     }
 
     var isRunning: Bool { phase == .running }
-    var canContinue: Bool { sessionID != nil }
+    var canContinue: Bool { isActive && sessionID != nil }
 
     /// The last thing Claude said, for the island.
     var lastAnswer: String { messages.last(where: { $0.role == .assistant })?.text ?? "" }
     var lastOutcome: Outcome? { messages.last(where: { $0.role == .assistant })?.outcome }
+    /// The last thing the user said, so the island shows an addition the moment it is sent.
+    var lastRequest: String { messages.last(where: { $0.role == .user })?.text ?? "" }
 
-    // MARK: Island control
+    // MARK: On and off
 
-    func showInput() {
-        guard !isRunning else { island = .running; return }
-        if case .attention = phase { continuing = true } else { continuing = false }
-        island = .input
+    /// Turn the agent on with a fresh session.
+    func activate() {
+        guard !isActive else { return }
+        turnOn(resume: false)
+        launch()
     }
 
-    func dismissIsland() {
-        if isRunning { return } // a running task is never hidden: no silent runs
+    /// `resume` keeps the saved thread and session (claudenotch://ask?continue=1).
+    func turnOn(resume: Bool) {
+        guard !isActive else { return }
+        if !resume {
+            sessionID = nil
+            messages = []
+            phase = .idle
+        }
+        steps = []
+        isActive = true
+        island = .ready
+        save()
+    }
+
+    func deactivate() {
+        guard isActive else { return }
+        isActive = false
+        killProcess()
+        if isRunning {
+            messages.append(ChatMessage(role: .note, text: "Stopped"))
+            phase = .idle
+        }
+        queued = []
+        steps = []
+        pending = nil
+        draft = ""
+        voiceNote = nil
         island = .hidden
+        save()
     }
 
     // MARK: Conversation
 
-    func send(_ text: String, continuing: Bool) {
+    /// A new task, or an addition to the one running. Turns the agent on if it is off.
+    func send(_ text: String) {
         let task = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !task.isEmpty, !isRunning else { return }
+        guard !task.isEmpty else { return }
+        if ClaudeCommand.isCloseCommand(task) { deactivate(); return }
+        turnOn(resume: false) // the write below starts the process
         pending = nil
-        if !continuing || sessionID == nil {
-            sessionID = nil
-            messages = []
+        voiceNote = nil
+        if !isRunning {
+            steps = []
+            ranDesktop = false
+            turnTexts = []
         }
-        messages.append(ChatMessage(role: .user, text: task))
-        steps = []
+        let message = ChatMessage(role: .user, text: task)
+        messages.append(message)
+        queued.append(message)
+        turnTexts.append(task)
         phase = .running
         island = .running
-        gotResult = false
-        stopped = false
-        ranDesktop = false
-        lastTask = task
-        launch(task: task)
+        write(task)
         save()
     }
 
     func newConversation() {
         guard !isRunning else { return }
+        killProcess()
+        pending = nil
         sessionID = nil
         messages = []
         steps = []
         phase = .idle
-        island = .hidden
+        if isActive {
+            island = .ready
+            launch()
+        }
         save()
     }
 
+    /// End the current task. The agent stays on; the next message resumes the session.
     func stop() {
         guard isRunning else { return }
-        stopped = true
-        generation += 1
-        process?.terminate()
-        process = nil
-        messages.append(ChatMessage(role: .note, text: "Stopped"))
+        killProcess()
+        messages.append(ChatMessage(role: .note, text: queued.isEmpty ? "Stopped" : "Stopped. Claude had not read your last message."))
+        queued = []
+        pending = nil
+        steps = []
         phase = .idle
-        island = .hidden
+        island = .ready
         save()
     }
 
-    func terminateForQuit() { stopped = true; process?.terminate() }
+    func terminateForQuit() { killProcess() }
 
     // MARK: Process
 
@@ -150,12 +223,14 @@ final class Agent: ObservableObject {
             .first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    private func launch(task: String) {
+    /// Starts one `claude` that lives for the whole session and reads messages from stdin.
+    @discardableResult
+    private func launch() -> Bool {
         generation += 1
         let gen = generation
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Agent.claudePath)
-        p.arguments = ClaudeCommand.arguments(task: task, sessionID: sessionID, deskdivePath: Agent.deskdivePath)
+        p.arguments = ClaudeCommand.arguments(sessionID: sessionID, deskdivePath: Agent.deskdivePath, holdFile: Hold.url?.path)
         var env = ProcessInfo.processInfo.environment
         // If this app was started from inside another Claude Code session, do not let the child inherit its identity.
         for key in env.keys where key.hasPrefix("CLAUDE_CODE_") || key == "CLAUDECODE" || key == "CLAUDE_PID" || key == "CLAUDE_EFFORT" {
@@ -164,7 +239,10 @@ final class Agent: ObservableObject {
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
         p.environment = env
         p.currentDirectoryURL = ClaudeCommand.workingDirectory(home: FileManager.default.homeDirectoryForCurrentUser)
-        p.standardInput = FileHandle.nullDevice // otherwise claude waits for stdin
+        let stdin = Pipe()
+        p.standardInput = stdin
+        // Writing to a process that has died must be an error we can handle, not a SIGPIPE that kills the app.
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         p.standardError = FileHandle.nullDevice
         let out = Pipe()
         p.standardOutput = out
@@ -173,7 +251,8 @@ final class Agent: ObservableObject {
             let chunk = h.availableData
             if chunk.isEmpty { h.readabilityHandler = nil; return }
             for line in buffer.append(chunk) {
-                Task { @MainActor in self?.handle(line: line, gen: gen) }
+                // The main queue keeps lines in order: "consumed" must be seen before its result.
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(line: line, gen: gen) } }
             }
         }
         p.terminationHandler = { [weak self] proc in
@@ -184,11 +263,42 @@ final class Agent: ObservableObject {
                 self?.terminated(code: code, gen: gen)
             }
         }
-        process = p
         do { try p.run() } catch {
-            process = nil
+            queued = []
             finish(text: "Could not start Claude: \(error.localizedDescription)", outcome: .incomplete)
+            return false
         }
+        process = p
+        input = stdin.fileHandleForWriting
+        resumed = sessionID != nil
+        sawStart = false
+        Orphan.record(p.processIdentifier)
+        return true
+    }
+
+    private func killProcess() {
+        generation += 1 // whatever the old process still says is ignored
+        try? input?.close()
+        if let p = process, p.isRunning {
+            p.terminate()
+            // If it ignores that, do not leave it driving the Mac.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        }
+        input = nil
+        process = nil
+    }
+
+    private func put(_ text: String) -> Bool {
+        guard let input, process?.isRunning == true else { return false }
+        do { try input.write(contentsOf: ClaudeCommand.userMessage(text)); return true } catch { return false }
+    }
+
+    private func write(_ text: String) {
+        if put(text) { return }
+        // No process (stopped, or it died): resume the session and hand over everything it has not read.
+        killProcess()
+        guard launch() else { return }
+        for message in queued { _ = put(message.text) }
     }
 
     private func handle(line: String, gen: Int) {
@@ -196,29 +306,52 @@ final class Agent: ObservableObject {
         if !ranDesktop, StreamParser.usesDesktop(line: line) { ranDesktop = true }
         guard let event = StreamParser.parse(line) else { return }
         switch event {
+        case .started(let sid):
+            sawStart = true
+            sessionID = sid
+            save()
+        case .consumed(let text):
+            queued.removeFirst(ClaudeCommand.consumedCount(replay: text, queued: queued.map(\.text)))
+            resumeRunning()
         case .step(let s):
+            resumeRunning()
             steps.append(s)
             if steps.count > 6 { steps.removeFirst() }
         case .result(let text, let outcome, let sid):
             if let sid { sessionID = sid }
-            gotResult = true
             finish(text: text.isEmpty ? (outcome == .done ? "Done" : "Claude stopped without saying why") : text, outcome: outcome)
         case .error(let text, let sid):
             if let sid { sessionID = sid }
-            gotResult = true
             finish(text: "Failed: " + text, outcome: .incomplete)
         }
     }
 
+    private func resumeRunning() {
+        guard !isRunning else { return }
+        phase = .running
+        island = .running
+    }
+
     private func terminated(code: Int32, gen: Int) {
-        guard gen == generation, !stopped, !gotResult, isRunning else { return }
-        // No result event means we cannot say the task finished, even on exit code 0.
-        let why = code != 0 ? "Claude failed (exit code \(code))" : "Claude ended without a final answer"
-        finish(text: why, outcome: .incomplete)
+        guard gen == generation else { return } // we killed it ourselves
+        input = nil
+        process = nil
+        // The saved session is gone: start fresh once instead of failing on every message.
+        if code != 0, resumed, !sawStart {
+            sessionID = nil
+            messages.append(ChatMessage(role: .note, text: "Couldn't resume the earlier session, so this is a new one."))
+            if launch() {
+                for message in queued { _ = put(message.text) }
+                save()
+                return
+            }
+        }
+        queued = []
+        let why = code != 0 ? "Claude quit unexpectedly (exit code \(code))" : "Claude quit unexpectedly"
+        finish(text: why + ". Your next message picks the session up again.", outcome: .incomplete)
     }
 
     private func finish(text: String, outcome: Outcome) {
-        process = nil
         var text = text
         if outcome == .done {
             PermissionModel.shared.captureFailed = false
@@ -229,19 +362,22 @@ final class Agent: ObservableObject {
                 PermissionModel.shared.captureFailed = true
                 text += "\n\nThis looks like a macOS permission problem. Open the chat window and press Repair permissions."
             } else {
-                pending = (lastTask, true)
+                pending = turnTexts.joined(separator: "\n")
                 text += "\n\nClaude Notch needs Screen Recording and Accessibility permission, once. I've opened the setup: turn both on and I'll retry this task automatically."
             }
             onNeedsPermission()
         }
         messages.append(ChatMessage(role: .assistant, text: text, outcome: outcome))
-        if outcome == .done {
-            phase = .done
-            island = .done
-        } else {
-            phase = .attention(outcome)
-            island = .attention
-            NSSound(named: "Glass")?.play()
+        // A message Claude has not read yet gets its own answer: keep working.
+        if queued.isEmpty {
+            if outcome == .done {
+                phase = .done
+                island = .done
+            } else {
+                phase = .attention(outcome)
+                island = .attention
+                NSSound(named: "Glass")?.play()
+            }
         }
         save()
     }
@@ -284,6 +420,7 @@ final class Agent: ObservableObject {
 
     func seedForSnapshot(messages: [ChatMessage], phase: Phase, steps: [String], island: IslandMode) {
         self.messages = messages; self.phase = phase; self.steps = steps; self.island = island
+        isActive = island != .hidden
         sessionID = "snapshot"
     }
 }

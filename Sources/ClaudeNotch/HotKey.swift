@@ -29,4 +29,5 @@ enum HotKey {
     static let controlOption = UInt32(controlKey | optionKey)
     static let keyS: UInt32 = 1
     static let keyC: UInt32 = 8
+    static let keyV: UInt32 = 9
 }

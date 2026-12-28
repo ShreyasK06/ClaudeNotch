@@ -26,20 +26,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let agent = Agent()
     lazy var island = IslandController(agent: agent)
     lazy var chat = ChatWindowController(agent: agent)
+    lazy var dictation = Dictation(agent: agent, focusInput: { [weak self] in self?.island.focusInput() })
     var statusItem: NSStatusItem?
+    private var signals: [DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Orphan.stop()
+        // `pkill` (the installer) and Ctrl+C must quit properly, so `claude` does not outlive us.
+        signals = [SIGTERM, SIGINT].map { number in
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+            source.resume()
+            return source
+        }
+        Focus.shared.start()
+        Hold.start()
         island.openChat = { [weak self] in self?.chat.show() }
-        _ = island
+        island.dictation = { [weak self] in self?.dictation }
+        _ = dictation
         agent.onNeedsPermission = { [weak self] in
-            self?.chat.show()
+            self?.chat.show(focus: false) // a task ending never takes the keyboard
             let perm = PermissionModel.shared
             if !perm.screen { perm.grant(.screenRecording) }
             else if !perm.accessibility { perm.grant(.accessibility) }
         }
 
-        let okS = HotKey.register(keyCode: HotKey.keyS, modifiers: HotKey.controlOption, id: 1) { [weak self] in self?.island.toggleInput() }
+        let okS = HotKey.register(keyCode: HotKey.keyS, modifiers: HotKey.controlOption, id: 1) { [weak self] in self?.island.toggle() }
         HotKey.register(keyCode: HotKey.keyC, modifiers: HotKey.controlOption, id: 2) { [weak self] in self?.chat.show() }
+        HotKey.register(keyCode: HotKey.keyV, modifiers: HotKey.controlOption, id: 3) { [weak self] in self?.dictation.toggle() }
         if !okS { NSLog("ClaudeNotch: Ctrl+Option+S is taken by another app (Hammerspoon?)") }
 
         setupStatusItem()
@@ -57,7 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                       forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
 
-    func applicationWillTerminate(_ notification: Notification) { agent.terminateForQuit() }
+    func applicationWillTerminate(_ notification: Notification) {
+        agent.terminateForQuit()
+        Hold.set(false)
+    }
 
     /// A menu-bar-only app has no Edit menu, so macOS never routes Cmd+V / Cmd+C / Cmd+A / Cmd+Z to its text
     /// boxes. Wispr Flow and other dictation tools insert text by pasting, so without this nothing arrives.
@@ -83,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "Claude")
         let menu = NSMenu()
-        menu.addItem(withTitle: "Ask Claude…  (⌃⌥S)", action: #selector(askAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Agent On / Off  (⌃⌥S)", action: #selector(askAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Talk / Send  (⌃⌥V)", action: #selector(talkAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open Chat  (⌃⌥C)", action: #selector(chatAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Permissions…", action: #selector(permAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "New Conversation", action: #selector(newAction), keyEquivalent: "").target = self
@@ -97,7 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
     }
 
-    @objc private func askAction() { island.toggleInput() }
+    @objc private func askAction() { island.toggle() }
+    @objc private func talkAction() { dictation.toggle() }
     @objc private func chatAction() { chat.show() }
     @objc private func loginAction(_ item: NSMenuItem) {
         LoginItem.set(!LoginItem.isEnabled)
@@ -115,8 +135,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "ask":
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
             if let text = q?.first(where: { $0.name == "text" })?.value, !text.isEmpty {
-                agent.send(text, continuing: q?.first(where: { $0.name == "continue" })?.value == "1")
-            } else { island.toggleInput() }
+                if q?.first(where: { $0.name == "continue" })?.value == "1" { agent.turnOn(resume: true) }
+                agent.send(text)
+            } else {
+                agent.activate()
+                island.focusInput()
+            }
         default: break
         }
     }
@@ -132,28 +156,38 @@ func snapshot(mode: String, path: String) {
     let doneMsgs = [ChatMessage(role: .user, text: "Open Chrome"), ChatMessage(role: .assistant, text: "Chrome is open on your main display.", outcome: .done)]
     let island: IslandMode
     switch mode {
-    case "input": agent.seedForSnapshot(messages: [], phase: .idle, steps: [], island: .input); island = .input
+    case "ready", "input": agent.seedForSnapshot(messages: [], phase: .idle, steps: [], island: .ready); island = .ready
+    case "listening":
+        agent.seedForSnapshot(messages: [], phase: .idle, steps: [], island: .ready); island = .ready
+        agent.voiceNote = "Listening…"
     case "running": agent.seedForSnapshot(messages: [msgs[0]], phase: .running, steps: ["Opening Chrome", "Looking at the screen"], island: .running); island = .running
     case "attention": agent.seedForSnapshot(messages: msgs, phase: .attention(.needsInput), steps: [], island: .attention); island = .attention
     case "done": agent.seedForSnapshot(messages: doneMsgs, phase: .done, steps: [], island: .done); island = .done
     case "chat":
         agent.seedForSnapshot(messages: msgs, phase: .attention(.needsInput), steps: [], island: .hidden)
-        let r = ImageRenderer(content: ChatView(agent: agent).frame(width: 520, height: 680))
-        r.scale = 2
-        if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-           let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)) }
+        render(ChatView(agent: agent), size: CGSize(width: 520, height: 680), path: path)
         return
     default: island = .hidden
     }
-    let size = IslandMetrics.size(for: island, inset: 32, notchW: 190)
+    let size = CGSize(width: IslandMetrics.window.width + 40, height: IslandMetrics.window.height)
     let view = ZStack(alignment: .top) {
         LinearGradient(colors: [Color(red: 0.25, green: 0.3, blue: 0.5), Color(red: 0.5, green: 0.35, blue: 0.55)], startPoint: .topLeading, endPoint: .bottomTrailing)
-        IslandView(agent: agent, actions: IslandActions(), initialShown: island, inset: 32, notchW: 190)
-    }.frame(width: size.width + 80, height: size.height + 50)
-    let r = ImageRenderer(content: view)
-    r.scale = 2
-    if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-       let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)) }
+        IslandView(agent: agent, actions: IslandActions(), initialShown: island, showControls: mode == "running")
+    }.frame(width: size.width, height: size.height)
+    render(view, size: size, path: path)
+}
+
+/// Drawn through a real (never shown) window: ImageRenderer cannot draw text fields or scroll views.
+@MainActor
+private func render(_ view: some View, size: CGSize, path: String) {
+    let host = NSHostingView(rootView: view)
+    let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = host
+    RunLoop.current.run(until: Date().addingTimeInterval(1)) // let appear animations finish
+    guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+    host.cacheDisplay(in: host.bounds, to: rep)
+    if let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: path)) }
 }
 
 let args = CommandLine.arguments
