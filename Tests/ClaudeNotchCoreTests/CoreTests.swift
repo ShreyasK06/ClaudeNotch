@@ -56,19 +56,171 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         let line = #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"mkdir x"}}]}}"#
         #expect(StreamParser.parse(line) == .step("Running a command"))
     }
-    @Test func argumentsKeepTaskIntactAndResume() {
-        let task = "say \"hi\" $HOME `ls`\nline2 -x"
-        let a = ClaudeCommand.arguments(task: task, sessionID: nil)
-        #expect(a.last == task)
-        #expect(a[a.count - 2] == "--")
-        #expect(!a.contains("--resume"))
+    @Test func initEventStartsSession() {
+        let line = #"{"type":"system","subtype":"init","session_id":"abc","tools":[]}"#
+        #expect(StreamParser.parse(line) == .started(sessionID: "abc"))
+        #expect(StreamParser.parse(#"{"type":"system","subtype":"hook_started","session_id":"abc"}"#) == nil)
+        #expect(StreamParser.parse(#"{"type":"system","subtype":"init"}"#) == nil)
+    }
+
+    @Test func replayedUserMessageIsConsumed() {
+        let plain = #"{"type":"user","isReplay":true,"message":{"role":"user","content":"open chrome"}}"#
+        #expect(StreamParser.parse(plain) == .consumed(text: "open chrome"))
+        let blocks = #"{"type":"user","isReplay":true,"message":{"content":[{"type":"text","text":"and safari"}]}}"#
+        #expect(StreamParser.parse(blocks) == .consumed(text: "and safari"))
+    }
+
+    @Test func toolResultsAreNotConsumedMessages() {
+        let tool = #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]}}"#
+        let notReplay = #"{"type":"user","isReplay":false,"message":{"content":"hi"}}"#
+        let replayedTool = #"{"type":"user","isReplay":true,"message":{"content":[{"type":"tool_result","content":"ok"}]}}"#
+        #expect(StreamParser.parse(tool) == nil)
+        #expect(StreamParser.parse(notReplay) == nil)
+        #expect(StreamParser.parse(replayedTool) == nil)
+    }
+
+    @Test func oneProcessCanReturnSeveralResults() {
+        let events = [result("STATUS: DONE\none"), result("STATUS: DONE\ntwo")].map(StreamParser.parse)
+        #expect(events == [.result(text: "one", outcome: .done, sessionID: "s1"), .result(text: "two", outcome: .done, sessionID: "s1")])
+    }
+
+    private func value(after flag: String, in args: [String]) -> String? {
+        guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+
+    @Test func argumentsStreamBothWays() {
+        let a = ClaudeCommand.arguments(sessionID: nil, deskdivePath: nil, holdFile: nil)
+        #expect(a.contains("-p"))
+        #expect(value(after: "--input-format", in: a) == "stream-json")
+        #expect(value(after: "--output-format", in: a) == "stream-json")
+        #expect(a.contains("--verbose"))
+        #expect(a.contains("--replay-user-messages"))
         #expect(a.contains("--dangerously-skip-permissions"))
+        #expect(value(after: "--append-system-prompt", in: a) == ClaudeCommand.systemPrompt)
+        #expect(!a.contains("--mcp-config"))
+        #expect(!a.contains("--settings"))
+        #expect(!a.contains("--resume"))
         #expect(!a.contains { $0.hasPrefix("--allowedTools") })
-        let b = ClaudeCommand.arguments(task: "blue", sessionID: "abc")
-        let i = b.firstIndex(of: "--resume")!
-        #expect(b[i + 1] == "abc")
-        #expect(i < b.count - 2)
-        #expect(!ClaudeCommand.arguments(task: "x", sessionID: "").contains("--resume"))
+    }
+
+    @Test func argumentsKeepTheUsersSetup() {
+        for a in [ClaudeCommand.arguments(sessionID: "abc", deskdivePath: "/bin/deskdive", holdFile: "/tmp/hold"),
+                  ClaudeCommand.arguments(sessionID: nil, deskdivePath: nil, holdFile: nil)] {
+            for banned in ["--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "--"] {
+                #expect(!a.contains(banned))
+            }
+        }
+    }
+
+    @Test func argumentsAddDeskDiveHoldAndResume() throws {
+        let a = ClaudeCommand.arguments(sessionID: "abc", deskdivePath: "/bin/deskdive", holdFile: "/tmp/hold")
+        let json = try #require(value(after: "--mcp-config", in: a))
+        let config = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let server = try #require((config["mcpServers"] as? [String: Any])?["deskdive"] as? [String: Any])
+        #expect(server["command"] as? String == "/bin/deskdive")
+        #expect(server["args"] as? [String] == ["mcp", "--headless"])
+        #expect(value(after: "--settings", in: a) == ClaudeCommand.holdSettings(holdFile: "/tmp/hold"))
+        #expect(value(after: "--resume", in: a) == "abc")
+        let empty = ClaudeCommand.arguments(sessionID: "", deskdivePath: "", holdFile: "")
+        #expect(!empty.contains("--resume"))
+        #expect(!empty.contains("--mcp-config"))
+        #expect(!empty.contains("--settings"))
+    }
+
+    @Test func userMessageIsOneJSONLine() throws {
+        let text = "say \"hi\" $HOME `ls`\nline2 -x a/b"
+        let data = ClaudeCommand.userMessage(text)
+        #expect(data.last == 0x0A)
+        #expect(data.filter { $0 == 0x0A }.count == 1)
+        let o = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(o["type"] as? String == "user")
+        let m = try #require(o["message"] as? [String: Any])
+        #expect(m["role"] as? String == "user")
+        #expect(m["content"] as? String == text)
+    }
+
+    @Test func closeWords() {
+        for t in ["stop", "close", "Stop.", "  CLOSE!  ", "stop!.\n", "Close ."] {
+            #expect(ClaudeCommand.isCloseCommand(t), "\(t)")
+        }
+        for t in ["stop the music", "close the tab", "", ".", "stopped", "stop?", "please stop"] {
+            #expect(!ClaudeCommand.isCloseCommand(t), "\(t)")
+        }
+    }
+
+    private func hook(_ holdFile: String) throws -> [String: Any] {
+        let json = ClaudeCommand.holdSettings(holdFile: holdFile)
+        let o = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let pre = try #require((o["hooks"] as? [String: Any])?["PreToolUse"] as? [[String: Any]])
+        #expect(pre.count == 1)
+        #expect(pre[0]["matcher"] as? String == "mcp__deskdive__.*")
+        let h = try #require((pre[0]["hooks"] as? [[String: Any]])?.first)
+        #expect(h["type"] as? String == "command")
+        #expect(h["timeout"] as? Int == 150)
+        return h
+    }
+
+    private func shell(_ command: String) throws -> (Process, Pipe) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", command]
+        let err = Pipe()
+        p.standardError = err
+        try p.run()
+        return (p, err)
+    }
+
+    /// A hold file whose path has spaces, a quote and shell metacharacters.
+    private func holdFixture() throws -> (dir: URL, file: URL) {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("it's a $HOME `dir` \(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return (dir, dir.appendingPathComponent("hold"))
+    }
+
+    @Test func holdHookPassesWithoutHoldFile() throws {
+        let f = try holdFixture()
+        defer { try? FileManager.default.removeItem(at: f.dir) }
+        let command = try #require(try hook(f.file.path)["command"] as? String)
+        let (p, _) = try shell(command)
+        p.waitUntilExit()
+        #expect(p.terminationStatus == 0)
+    }
+
+    @Test func holdHookWaitsUntilFileIsRemoved() throws {
+        let f = try holdFixture()
+        defer { try? FileManager.default.removeItem(at: f.dir) }
+        try Data().write(to: f.file)
+        let command = try #require(try hook(f.file.path)["command"] as? String)
+        let (p, _) = try shell(command)
+        Thread.sleep(forTimeInterval: 0.6)
+        #expect(p.isRunning)
+        try FileManager.default.removeItem(at: f.file)
+        p.waitUntilExit()
+        #expect(p.terminationStatus == 0)
+    }
+
+    @Test func holdHookGivesUp() throws {
+        let f = try holdFixture()
+        defer { try? FileManager.default.removeItem(at: f.dir) }
+        try Data().write(to: f.file)
+        let command = try #require(try hook(f.file.path)["command"] as? String)
+        #expect(command.contains("-ge 500"))
+        #expect(command.contains("sleep 0.2"))
+        // Same script with a short limit, so the test does not take 100 s.
+        let (p, err) = try shell(command.replacingOccurrences(of: "-ge 500", with: "-ge 2"))
+        let message = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        #expect(p.terminationStatus == 2)
+        #expect(message.contains("The user is typing. Try again shortly."))
+    }
+
+    @Test func promptExpectsMessagesMidTask() {
+        let p = ClaudeCommand.systemPrompt
+        #expect(p.contains("while you are working"))
+        #expect(p.contains("additions or corrections"))
+        #expect(p.contains("still begins with the STATUS line"))
     }
 
     @Test func promptPlansDelegatesAndAllowsQuestions() {
@@ -117,29 +269,12 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         #expect(StreamParser.describe(tool: "NotebookEdit", input: nil) == "Editing a file")
     }
 
-    @Test func resumeStillWorksWithBypass() {
-        let a = ClaudeCommand.arguments(task: "x", sessionID: "abc")
-        let i = a.firstIndex(of: "--resume")!
-        #expect(a[i + 1] == "abc")
-        #expect(a.contains("--dangerously-skip-permissions"))
-    }
-
     @Test func permissionErrorsAreRecognised() {
         #expect(PermissionHints.looksLikePermissionError("Desktop unavailable: CGPreflightScreenCaptureAccess"))
         #expect(PermissionHints.looksLikePermissionError("STATUS INCOMPLETE: DeskDive could not capture the screen, Screen Recording permission is missing"))
         #expect(PermissionHints.looksLikePermissionError("macOS has not authorized accessibility control"))
         #expect(!PermissionHints.looksLikePermissionError("Chrome is open on your main display."))
         #expect(!PermissionHints.looksLikePermissionError("Which Google account should I use: personal or school?"))
-    }
-
-    @Test func fastLaunchLoadsOnlyDeskDive() {
-        let fast = ClaudeCommand.arguments(task: "x", sessionID: nil, deskdivePath: "/bin/deskdive")
-        #expect(fast.contains("--strict-mcp-config"))
-        #expect(fast.contains { $0.contains("\"deskdive\"") && $0.contains("/bin/deskdive") })
-        #expect(!ClaudeCommand.arguments(task: "x", sessionID: nil).contains("--strict-mcp-config"))
-        let plain = ClaudeCommand.arguments(task: "x", sessionID: nil)
-        let i = plain.firstIndex(of: "--setting-sources")
-        #expect(i != nil && plain[i! + 1] == "project")
     }
 
     @Test func usesDesktopOnlyForDeskDiveTools() {
@@ -151,5 +286,13 @@ private func result(_ text: String, subtype: String = "success", error: Bool = f
         #expect(!StreamParser.usesDesktop(line: text))
         #expect(!StreamParser.usesDesktop(line: "not json"))
         #expect(!StreamParser.usesDesktop(line: ""))
+    }
+
+    @Test func oneReplayCanCoverSeveralQueuedMessages() {
+        #expect(ClaudeCommand.consumedCount(replay: "a\nb", queued: ["a", "b", "c"]) == 2)
+        #expect(ClaudeCommand.consumedCount(replay: "a", queued: ["a", "b"]) == 1)
+        #expect(ClaudeCommand.consumedCount(replay: "line1\nline2", queued: ["line1\nline2"]) == 1)
+        #expect(ClaudeCommand.consumedCount(replay: "reworded", queued: ["a", "b"]) == 1)
+        #expect(ClaudeCommand.consumedCount(replay: "a", queued: []) == 0)
     }
 }
