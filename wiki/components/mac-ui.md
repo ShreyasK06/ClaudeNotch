@@ -1,0 +1,9 @@
+# Mac UI and system glue (`Sources/ClaudeNotch/`)
+
+- **`main.swift`:** `AppDelegate` sets up the agent, island, chat, dictation, Edit menu (Wispr Flow pastes with Cmd+V), menu-bar item (on/off, talk, chat, permissions, new conversation, Launch at Login, quit) and the URL handler for `claudenotch://ask?text=...[&continue=1]` and `claudenotch://chat`. Launch at login uses `SMAppService.mainApp`. CLI modes: `--permissions [outfile]`, `--login on|off|status`, `--snapshot <mode> <path>` (modes ready, listening, running, attention, done, chat).
+- **`Island.swift`:** the floating orb (`AgentIcon`, colours per state), text box and answer cards (`IslandView`); cards go below the box or above the orb when there is no room (`IslandMetrics.clamp`, `slot(above:)`). Draggable (`DragHandle`); position is remembered.
+- **`Chat.swift`:** `ChatWindowController` + `ChatView`: whole thread with markdown, timestamps, outcome badges, live activity, permissions card.
+- **`HotKey.swift`:** Carbon global hotkeys (no Accessibility permission needed). Ctrl+Option+S toggle agent, Ctrl+Option+C chat, Ctrl+Option+V dictation (registered in `main.swift`).
+- **`Dictation.swift`:** tap to talk through Wispr Flow: opens `wispr-flow://start-hands-free` / `stop-hands-free`, waits for pasted text in the island box, then sends; sends nothing if no text arrives. The links are undocumented, so a Flow update could break them.
+- **`Focus.swift`:** `Focus` remembers the previous frontmost app and gives the keyboard back (Esc, or after sending). `Hold` keeps the hold file in sync with whether any app window is key (cleared at start in case of a crash); see [core.md](core.md) for the hook.
+- **`Permissions.swift`:** `PermissionModel` tracks Screen Recording and Accessibility live, requests them so the app appears in System Settings, opens the right pane, `repair()` runs `tccutil reset` for both and relaunches; `PermissionsCard` is the checklist UI.
