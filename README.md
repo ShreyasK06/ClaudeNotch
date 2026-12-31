@@ -14,7 +14,7 @@ You need [Claude Code](https://claude.com/claude-code) installed and signed in (
 curl -fsSL https://raw.githubusercontent.com/ShreyasK06/ClaudeNotch/main/scripts/install-mac.sh | bash
 ```
 
-It builds the app on your Mac and installs it to `~/Applications`. Run it again any time to update. First launch asks for Screen Recording and Accessibility once.
+It downloads the prebuilt app (no Xcode needed) and installs it to `~/Applications`. Run it again any time to update. First launch asks for Screen Recording and Accessibility once.
 
 **Windows** (Windows 10 or 11). Paste in PowerShell:
 

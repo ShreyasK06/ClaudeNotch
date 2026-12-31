@@ -1,12 +1,12 @@
 #!/bin/bash
 # Claude Notch installer for macOS. Run it with:
 #   curl -fsSL https://raw.githubusercontent.com/ShreyasK06/ClaudeNotch/main/scripts/install-mac.sh | bash
-# It checks prerequisites, builds the app from source (so macOS keeps your permissions across updates),
+# It downloads the prebuilt app (no Xcode needed), signs it with a local certificate,
 # installs it to ~/Applications and opens it. Safe to run again to update.
 set -euo pipefail
 
-REPO="https://github.com/ShreyasK06/ClaudeNotch.git"
-SRC="${CLAUDENOTCH_SRC:-$HOME/.claude-notch/src}"
+BASE="https://github.com/ShreyasK06/ClaudeNotch"
+RAW="https://raw.githubusercontent.com/ShreyasK06/ClaudeNotch/main"
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
@@ -16,11 +16,6 @@ die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
 bold "1/5 Checking prerequisites"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 command -v claude >/dev/null || die "Claude Code was not found. Install it from https://claude.com/claude-code, sign in once, then run this again."
-if ! xcode-select -p >/dev/null 2>&1; then
-  xcode-select --install || true
-  die "Installing the Xcode Command Line Tools first. When that finishes, run this command again."
-fi
-command -v git >/dev/null && command -v swift >/dev/null || die "git and swift are required (they come with the Xcode Command Line Tools)."
 
 bold "2/5 Checking DeskDive (lets Claude see and control your Mac)"
 if [ ! -x "$HOME/.local/bin/deskdive" ]; then
@@ -34,13 +29,24 @@ if [ ! -x "$HOME/.local/bin/deskdive" ]; then
   esac
 fi
 
-bold "3/5 Getting the code"
-if [ -d "$SRC/.git" ]; then git -C "$SRC" pull --ff-only -q
-else mkdir -p "$(dirname "$SRC")"; git clone -q "$REPO" "$SRC"; fi
+bold "3/5 Downloading the app"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+curl -fsSL -o "$TMP/app.zip" "$BASE/releases/download/mac-latest/ClaudeNotch-mac.zip" || die "could not download the app."
+curl -fsSL -o "$TMP/sign.sh" "$RAW/scripts/make-signing-identity.sh" || die "could not download the signing script."
+ditto -x -k "$TMP/app.zip" "$TMP"
 
-bold "4/5 Building and installing (about a minute the first time)"
+bold "4/5 Installing"
+# Sign with a certificate that stays on this Mac, so permissions survive updates.
+bash "$TMP/sign.sh" || true
+if ! codesign --force --sign "Claude Notch Local Signing" "$TMP/ClaudeNotch.app" 2>/dev/null; then
+  echo "Could not use a local certificate. macOS will ask for permissions again after updates."
+  codesign --force --sign - "$TMP/ClaudeNotch.app"
+fi
 pkill -x ClaudeNotch 2>/dev/null || true
-( cd "$SRC" && INSTALL=1 scripts/build-app.sh ) | tail -3
+sleep 0.5
+mkdir -p "$HOME/Applications"
+ditto "$TMP/ClaudeNotch.app" "$HOME/Applications/ClaudeNotch.app"
 
 bold "5/5 Opening Claude Notch"
 open "$HOME/Applications/ClaudeNotch.app"
