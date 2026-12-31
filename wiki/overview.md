@@ -11,7 +11,7 @@ Let a Claude Code subscription act on your own computer from a floating on-scree
 - **Windows preview:** Electron 33 + electron-builder (NSIS installer), Node test runner (`windows/package.json`); default control server Windows-MCP through `uvx` (`windows/src/core.js`).
 
 ## Install paths (README)
-- Mac: `scripts/install-mac.sh` (curl | bash) checks prerequisites, optionally installs DeskDive, clones to `~/.claude-notch/src` (or `CLAUDENOTCH_SRC`), builds and installs to `~/Applications`.
+- Mac: `scripts/install-mac.sh` (curl | bash) checks prerequisites, optionally installs DeskDive, downloads the prebuilt app from the `mac-latest` release, signs it locally and installs to `~/Applications`.
 - Mac alternative: a one-prompt setup pasted into Claude Code, or the manual steps in the README.
 - Windows: `scripts/install-windows.ps1` downloads the latest `win-v*` release installer.
 

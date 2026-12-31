@@ -7,3 +7,5 @@
 - Docs: `docs/superpowers/specs/2026-12-28-live-session-design.md`, `docs/superpowers/specs/2026-12-22-autonomous-mode-design.md`; plans folder not read in detail.
 - Tests: counted `@Test`s in `Tests/ClaudeNotchCoreTests/CoreTests.swift` and tests in `windows/test/core.test.js`.
 - Not covered: `.claude-flow/` (local agent tooling state, not app code).
+
+## [2026-12-31] ingest | Mac installer downloads a prebuilt app; added `mac.yml` build workflow

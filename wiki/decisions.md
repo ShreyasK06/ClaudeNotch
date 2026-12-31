@@ -7,7 +7,7 @@
 - **Work in `~/Projects`, new projects in `~/Projects/<short-name>`** rather than loose in `~` (autonomous-mode spec, `ClaudeCommand.workingDirectory`).
 - **Keyboard hold via a file + PreToolUse hook** so DeskDive actions wait while the user types in the app, without blocking code/file work (`ClaudeCommand.holdSettings`, `Focus.swift`, README "Sharing the keyboard").
 - **Stable local signing identity** because macOS ties Screen Recording/Accessibility grants to the code signature; ad-hoc signing would re-prompt on every rebuild (`scripts/make-signing-identity.sh`).
-- **Build from source in the Mac installer** "so macOS keeps your permissions across updates" (`scripts/install-mac.sh` header).
+- **Prebuilt Mac app, signed on the user's Mac**: avoids needing Xcode tools to install, while the local certificate keeps macOS permissions across updates (`scripts/install-mac.sh`). Replaced building from source.
 - **Carbon hotkeys** because they need no Accessibility permission (`HotKey.swift`).
 - **Strip `CLAUDE_CODE_*` env vars** so launching from inside another Claude Code session doesn't change the child's behaviour (`Agent.launch`, README).
 - **Windows build is locked down** to the control server's tools with Shell/Powershell blocked, "so Claude can only see and click" (`windows/src/core.js`). Inferred: the Mac's autonomous-mode change was scoped to Mac only (live-session spec non-goals list "The Windows app").
